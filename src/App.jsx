@@ -108,6 +108,8 @@ function Workspace({ user }) {
   const menu = useRef(null);
   const [scope, setScope] = useState(null);
   const [over, setOver] = useState(null);
+  const [menuId, setMenuId] = useState(null);
+  const [collapsed, setCollapsed] = useState(false);
 
   const setPref = (k, v) => setPrefs((p) => {
     const n = { ...p, [k]: v };
@@ -123,6 +125,12 @@ function Workspace({ user }) {
     setEpoch((e) => e + 1);
   }
   useEffect(() => { load(); }, []);
+  useEffect(() => {
+    if (!menuId) return;
+    const close = () => setMenuId(null);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [menuId]);
 
   const kids = useMemo(() => {
     const m = {};
@@ -163,6 +171,8 @@ function Workspace({ user }) {
     const ids = descendants(node.id);
     const msg = ids.size > 1 ? `"${node.title}" 폴더와 안의 항목 ${ids.size - 1}개를 모두 지울까요?` : `"${node.title}"을(를) 지울까요?`;
     if (!window.confirm(msg)) return;
+    const paths = nodes.filter((n) => ids.has(n.id)).flatMap((n) => (n.files || []).map((f) => f.path));
+    if (paths.length) supabase.storage.from('refs').remove(paths);
     const { error } = await supabase.from('nodes').delete().eq('id', node.id);
     if (error) return fail(error);
     setNodes((ns) => ns.filter((n) => !ids.has(n.id)));
@@ -254,6 +264,7 @@ function Workspace({ user }) {
     } catch (e) { setErr('Word 파일을 만들지 못했어요: ' + e.message); }
   };
 
+  const toggleSide = () => (window.matchMedia('(max-width: 760px)').matches ? setDrawer((d) => !d) : setCollapsed((c) => !c));
   const pick = (n) => {
     setSelId(n.id);
     if (n.kind === 'folder') setOpen((o) => { const s = new Set(o); s.has(n.id) ? s.delete(n.id) : s.add(n.id); return s; });
@@ -266,13 +277,28 @@ function Workspace({ user }) {
 
   const renderTree = (pid, depth) => (kids[pid] || []).map((n) => (
     <div key={n.id}>
-      <button className={'row' + (n.id === selId ? ' on' : '') + (n.id === over ? ' over' : '')} style={{ paddingLeft: 14 + depth * 16 }} onClick={() => pick(n)}
+      <div className={'row-wrap' + (n.id === selId ? ' on' : '') + (n.id === over ? ' over' : '')}
         draggable onDragStart={() => (dragId.current = n.id)} onDragEnd={() => setOver(null)}
         onDragOver={(e) => e.preventDefault()} onDragEnter={() => setOver(n.id)}
         onDrop={(e) => { e.stopPropagation(); dropTree(n); }}>
-        <span className="mark">{n.kind === 'folder' && open.has(n.id) ? '▾' : MARK[n.kind]}</span>{n.title}
-      </button>
-      {n.kind === 'folder' && open.has(n.id) && renderTree(n.id, depth + 1)}
+        <button className="row" style={{ paddingLeft: 14 + depth * 16 }} onClick={() => pick(n)}>
+          <span className="mark">{n.kind === 'folder' && open.has(n.id) ? '▾' : MARK[n.kind]}</span>{n.title}
+        </button>
+        <button className="dots" aria-label="메뉴" onClick={(e) => { e.stopPropagation(); setMenuId(menuId === n.id ? null : n.id); }}>⋯</button>
+        {menuId === n.id && (
+          <div className="ctx" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => { setMenuId(null); const t = window.prompt('새 이름', n.title); if (t && t.trim()) patch(n.id, { title: t.trim() }); }}>이름 바꾸기</button>
+            <select value="" onChange={(e) => { setMenuId(null); moveTo(n, e.target.value === '__root' ? null : e.target.value); }}>
+              <option value="" disabled>폴더로 이동…</option>
+              <option value="__root">최상위</option>
+              {nodes.filter((f) => f.kind === 'folder' && !descendants(n.id).has(f.id)).map((f) => <option key={f.id} value={f.id}>{f.title}</option>)}
+            </select>
+            {n.kind !== 'folder' && <button onClick={() => { setMenuId(null); setPinId(n.id); }}>옆에 고정</button>}
+            <button onClick={() => { setMenuId(null); remove(n); }}>삭제</button>
+          </div>
+        )}
+      </div>
+      {n.kind === 'folder' && open.has(n.id) && <div className="kids">{renderTree(n.id, depth + 1)}</div>}
     </div>
   ));
 
@@ -283,12 +309,12 @@ function Workspace({ user }) {
   const boardList = !sel ? kids.root || [] : sel.kind === 'folder' ? kids[sel.id] || [] : null;
 
   return (
-    <div className="app" style={style}>
+    <div className={'app' + (collapsed ? ' collapsed' : '')} style={style}>
       <aside className={'side' + (drawer ? ' show' : '')}>
         <div className="side-head">
           <div className="brand-row">
             <h1><button className="brand" onClick={() => { setSelId(null); setDrawer(false); }}>{APP}</button></h1>
-            <button className="close" onClick={() => setDrawer(false)}>닫기 ✕</button>
+            <button className="close" onClick={toggleSide}>닫기 ✕</button>
           </div>
           <div className="btns">
             <button onClick={() => addNode('doc')}>+ 글</button>
@@ -309,12 +335,12 @@ function Workspace({ user }) {
           <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
         </div>
       </aside>
-      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
+      <div className={'scrim' + (drawer ? ' show' : '')} onClick={() => setDrawer(false)} />
 
       <main className="main">
         <div className="topbar">
-          <button className="menu" onClick={() => setDrawer(!drawer)}>목록</button>
-          <span className="spacer" />
+          <button className="menu" onClick={toggleSide}>☰ 목록</button>
+          <div className="topbar-in">
           <select value={prefs.font} onChange={(e) => setPref('font', e.target.value)} aria-label="글꼴">
             {FONTS.map((f) => <option key={f[0]} value={f[0]}>{f[1]}</option>)}
           </select>
@@ -338,11 +364,14 @@ function Workspace({ user }) {
               <button onClick={() => exportAs('json')}>전체 백업 (.json, 선택)</button>
             </div>
           </details>
+          <span className="brk" />
+          </div>
         </div>
         {err && <div className="banner">{err} <button onClick={() => setErr('')}>닫기</button></div>}
 
         <div className="work">
           <section className="pane">
+            <div className="fade" key={selId ?? 'root'}>
             {sel && (
               <div className="crumbs">
                 <button onClick={() => setSelId(null)}>전체</button>
@@ -381,7 +410,7 @@ function Workspace({ user }) {
                         <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} placeholder="줄거리를 한두 줄로"
                           onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
                         <div className="card-foot">
-                          <span>{n.kind === 'folder' ? `${n.parent_id ? '폴더' : '작품'} · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})`}</span>
+                          <span>{n.kind === 'folder' ? `${n.parent_id ? '폴더' : '작품'} · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})${(n.files || []).length ? ` · 파일 ${n.files.length}` : ''}`}</span>
                           <span><button onClick={() => shift(boardList, n.id, -1)} aria-label="앞으로">←</button><button onClick={() => shift(boardList, n.id, 1)} aria-label="뒤로">→</button></span>
                         </div>
                       </div>
@@ -389,12 +418,15 @@ function Workspace({ user }) {
                   </div>
                 ) : <p className="empty big">비어 있어요. 왼쪽에서 + 글 / + 폴더 / + 자료로 채워 보세요.</p>}
               </>
-            ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load} />}
+            ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load}
+              extra={sel.kind === 'ref' && <Files node={sel} user={user} patch={patch} setErr={setErr} />} />}
+            </div>
           </section>
           {pinned && pinned.id !== selId && (
             <section className="pane pin">
               <div className="pin-head"><b>{MARK[pinned.kind]} {pinned.title}</b><button onClick={() => setPinId(null)}>닫기</button></div>
-              <Editor key={'pin-' + pinned.id + '-' + epoch} node={pinned} onSave={saveDoc} onReload={load} />
+              <Editor key={'pin-' + pinned.id + '-' + epoch} node={pinned} onSave={saveDoc} onReload={load}
+                extra={pinned.kind === 'ref' && <Files node={pinned} user={user} patch={patch} setErr={setErr} />} />
             </section>
           )}
         </div>
@@ -403,7 +435,7 @@ function Workspace({ user }) {
   );
 }
 
-function Editor({ node, onSave, onReload }) {
+function Editor({ node, onSave, onReload, extra }) {
   const [status, setStatus] = useState('saved');
   const [cnt, setCnt] = useState(countOf(node.body_text));
   const timer = useRef(null);
@@ -460,7 +492,58 @@ function Editor({ node, onSave, onReload }) {
           <button onClick={onReload}>최신 내용 불러오기</button>
         </div>
       )}
+      {extra}
       <EditorContent editor={editor} className="page" />
     </>
+  );
+}
+
+function Files({ node, user, patch, setErr }) {
+  const [urls, setUrls] = useState({});
+  const [busy, setBusy] = useState(false);
+  const files = node.files || [];
+  useEffect(() => {
+    const need = files.map((f) => f.path).filter((p) => !urls[p]);
+    if (!need.length) return;
+    supabase.storage.from('refs').createSignedUrls(need, 3600).then(({ data }) => {
+      if (data) setUrls((u) => ({ ...u, ...Object.fromEntries(data.map((d) => [d.path, d.signedUrl])) }));
+    });
+  }, [files.length]);
+
+  async function add(e) {
+    const list = [...e.target.files];
+    e.target.value = '';
+    setBusy(true);
+    const added = [];
+    for (const f of list) {
+      if (f.size > 20 * 1024 * 1024) { setErr(`${f.name}: 20MB 이하 파일만 올릴 수 있어요.`); continue; }
+      const path = `${user.id}/${node.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const { error } = await supabase.storage.from('refs').upload(path, f, { contentType: f.type || 'application/octet-stream' });
+      if (error) { setErr(error.message); continue; }
+      added.push({ path, name: f.name, type: f.type || '', size: f.size });
+    }
+    setBusy(false);
+    if (added.length) patch(node.id, { files: [...files, ...added] });
+  }
+  async function del(f) {
+    if (!window.confirm(`"${f.name}" 파일을 지울까요?`)) return;
+    await supabase.storage.from('refs').remove([f.path]);
+    patch(node.id, { files: files.filter((x) => x.path !== f.path) });
+  }
+  return (
+    <div className="files">
+      <label className="upload">
+        <input type="file" multiple hidden onChange={add} />
+        {busy ? '올리는 중…' : '+ 이미지·파일 추가'}
+      </label>
+      {files.map((f) => (
+        <div key={f.path} className="file">
+          {f.type.startsWith('image/') && urls[f.path]
+            ? <a href={urls[f.path]} target="_blank" rel="noreferrer"><img src={urls[f.path]} alt={f.name} /></a>
+            : <a className="doc" href={urls[f.path]} target="_blank" rel="noreferrer">첨부 · {f.name}</a>}
+          <button onClick={() => del(f)} aria-label="파일 삭제">✕</button>
+        </div>
+      ))}
+    </div>
   );
 }
