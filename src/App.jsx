@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { supabase } from './supabase';
@@ -9,11 +10,11 @@ const FONTS = [
   ['Gowun Batang', '고운바탕', 'serif'], ['Noto Sans KR', '고딕', 'sans'], ['Nanum Gothic', '나눔고딕', 'sans'],
 ];
 const SIZES = [14, 15, 16, 17, 18, 20, 22];
-const TRACKS = [[0, '자간 보통'], [-0.01, '자간 조금 좁게'], [-0.02, '자간 좁게'], [-0.03, '자간 더 좁게'], [-0.04, '자간 매우 좁게']];
+const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
 const KIND = { folder: '폴더', doc: '글', ref: '자료' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇' };
 const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
-const DEF = { font: 'Noto Serif KR', size: 17, track: -0.02 };
+const DEF = { font: 'Noto Serif KR', size: 17, line: 190 };
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
 const loadPrefs = () => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('psg-prefs')) }; } catch { return DEF; } };
 
@@ -66,7 +67,7 @@ function download(name, data, type) {
   URL.revokeObjectURL(a.href);
 }
 
-async function buildDocx(items, font) {
+async function buildDocx(items, font, line) {
   const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import('docx');
   const H = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
   const runs = (c = []) => c.map((t) => {
@@ -87,7 +88,7 @@ async function buildDocx(items, font) {
     ...(n.kind === 'doc' ? blocks(n.content?.content) : []),
   ]);
   const doc = new Document({
-    styles: { default: { document: { run: { font, size: 22 }, paragraph: { spacing: { line: 360 } } } } },
+    styles: { default: { document: { run: { font, size: 22 }, paragraph: { spacing: { line } } } } },
     sections: [{ children }],
   });
   return Packer.toBlob(doc);
@@ -153,7 +154,7 @@ function Workspace({ user }) {
     const parent = sel ? (sel.kind === 'folder' ? sel.id : sel.parent_id) : null;
     const position = nodes.filter((n) => n.parent_id === parent).length;
     const { data, error } = await supabase.from('nodes')
-      .insert({ kind, parent_id: parent, position, title: kind === 'folder' && !parent ? '새 작품' : '새 ' + KIND[kind] }).select().single();
+      .insert({ kind, parent_id: parent, position, title: '새 ' + KIND[kind] }).select().single();
     if (error) return fail(error);
     versions.current[data.id] = data.version;
     setNodes((ns) => [...ns, data]);
@@ -260,7 +261,7 @@ function Workspace({ user }) {
       return download(base + '.txt', items.map((n) => (n.kind === 'folder' ? `# ${n.title}\n\n` : `${n.title}\n\n${n.body_text}\n\n* * *\n\n`)).join(''), 'text/plain');
     try {
       const sans = FONTS.find((f) => f[0] === prefs.font)?.[2] === 'sans';
-      download(base + '.docx', await buildDocx(items, sans ? '맑은 고딕' : '바탕'));
+      download(base + '.docx', await buildDocx(items, sans ? '맑은 고딕' : '바탕', prefs.line * 2));
     } catch (e) { setErr('Word 파일을 만들지 못했어요: ' + e.message); }
   };
 
@@ -277,7 +278,7 @@ function Workspace({ user }) {
 
   const renderTree = (pid, depth) => (kids[pid] || []).map((n) => (
     <div key={n.id}>
-      <div className={'row-wrap' + (n.id === selId ? ' on' : '') + (n.id === over ? ' over' : '')}
+      <div data-node={n.id} className={'row-wrap' + (n.id === selId ? ' on' : '') + (n.id === over ? ' over' : '')}
         draggable onDragStart={() => (dragId.current = n.id)} onDragEnd={() => setOver(null)}
         onDragOver={(e) => e.preventDefault()} onDragEnter={() => setOver(n.id)}
         onDrop={(e) => { e.stopPropagation(); dropTree(n); }}>
@@ -305,7 +306,7 @@ function Workspace({ user }) {
   const term = q.trim().toLowerCase();
   const hits = term ? nodes.filter((n) => n.kind !== 'folder' && (n.title.toLowerCase().includes(term) || n.body_text.toLowerCase().includes(term))) : [];
   const fam = FONTS.find((f) => f[0] === prefs.font) || FONTS[0];
-  const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--track': prefs.track + 'em' };
+  const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--lh': prefs.line / 100 };
   const boardList = !sel ? kids.root || [] : sel.kind === 'folder' ? kids[sel.id] || [] : null;
 
   return (
@@ -347,8 +348,8 @@ function Workspace({ user }) {
           <select value={prefs.size} onChange={(e) => setPref('size', +e.target.value)} aria-label="글자 크기">
             {SIZES.map((s) => <option key={s} value={s}>{s}px</option>)}
           </select>
-          <select value={prefs.track} onChange={(e) => setPref('track', +e.target.value)} aria-label="자간">
-            {TRACKS.map((t) => <option key={t[0]} value={t[0]}>{t[1]}</option>)}
+          <select value={prefs.line} onChange={(e) => setPref('line', +e.target.value)} aria-label="줄 간격">
+            {LINES.map((l) => <option key={l} value={l}>줄 간격 {l}%</option>)}
           </select>
           <details className="pop" ref={menu}>
             <summary>내보내기</summary>
@@ -393,29 +394,16 @@ function Workspace({ user }) {
             {boardList ? (
               <>
                 <div className="board-bar">
-                  <span>{sel ? `${sel.title} 코르크보드` : '작품 목록'} · 카드를 끌거나 ← → 로 순서 변경</span>
+                  <span>{sel ? `${sel.title} 코르크보드` : '폴더 목록'} · 카드를 끌거나 ← → 로 순서 변경</span>
                   <span className="btns">
                     <button onClick={() => addNode('doc')}>+ 글</button>
-                    <button onClick={() => addNode('folder')}>+ {sel ? '폴더' : '작품'}</button>
+                    <button onClick={() => addNode('folder')}>+ 폴더</button>
                     <button onClick={() => addNode('ref')}>+ 자료</button>
                   </span>
                 </div>
                 {boardList.length ? (
-                  <div className="board">
-                    {boardList.map((n) => (
-                      <div key={n.id} className={'card ' + n.kind} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(boardList, n.id)}>
-                        <div className="card-head" draggable onDragStart={() => (dragId.current = n.id)}>
-                          <button className="card-title" onClick={() => openCard(n)}>{MARK[n.kind]} {n.title}</button>
-                        </div>
-                        <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} placeholder="줄거리를 한두 줄로"
-                          onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
-                        <div className="card-foot">
-                          <span>{n.kind === 'folder' ? `${n.parent_id ? '폴더' : '작품'} · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})${(n.files || []).length ? ` · 파일 ${n.files.length}` : ''}`}</span>
-                          <span><button onClick={() => shift(boardList, n.id, -1)} aria-label="앞으로">←</button><button onClick={() => shift(boardList, n.id, 1)} aria-label="뒤로">→</button></span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <Board list={boardList} kids={kids} epoch={epoch} patch={patch} shift={shift} setOrder={setOrder} onOpen={openCard} onOverTree={setOver}
+                    onDropTree={(id, tid) => { dragId.current = id; dropTree(nodes.find((x) => x.id === tid)); }} />
                 ) : <p className="empty big">비어 있어요. 왼쪽에서 + 글 / + 폴더 / + 자료로 채워 보세요.</p>}
               </>
             ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load}
@@ -544,6 +532,95 @@ function Files({ node, user, patch, setErr }) {
           <button onClick={() => del(f)} aria-label="파일 삭제">✕</button>
         </div>
       ))}
+    </div>
+  );
+}
+
+function Board({ list, kids, epoch, patch, shift, setOrder, onOpen, onDropTree, onOverTree }) {
+  const [drag, setDrag] = useState(null);
+  const [mark, setMark] = useState(null);
+  const wrap = useRef(null);
+  const suppress = useRef(false);
+
+  function start(e, n) {
+    if (e.button > 0) return;
+    const r = e.currentTarget.closest('.card').getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top, sx = e.clientX, sy = e.clientY;
+    let moved = false, last = { y: sy }, m = null;
+    const pane = wrap.current.closest('.pane');
+    const timer = setInterval(() => {
+      if (!moved) return;
+      const pr = pane.getBoundingClientRect();
+      if (last.y < pr.top + 50) pane.scrollTop -= 14;
+      else if (last.y > pr.bottom - 50) pane.scrollTop += 14;
+    }, 16);
+    const move = (ev) => {
+      last = { y: ev.clientY };
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      moved = true;
+      setDrag({ x: ev.clientX - dx, y: ev.clientY - dy, w: r.width, label: n.title, id: n.id });
+      const row = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('[data-node]');
+      onOverTree(row ? row.dataset.node : null);
+      m = null;
+      const br = wrap.current.getBoundingClientRect();
+      if (!row && ev.clientX >= br.left && ev.clientX <= br.right && ev.clientY >= br.top - 20 && ev.clientY <= br.bottom + 20) {
+        let best = null, bd = Infinity;
+        wrap.current.querySelectorAll('.card').forEach((c) => {
+          if (c.dataset.id === n.id) return;
+          const b = c.getBoundingClientRect();
+          const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+          const d = Math.hypot(ev.clientX - cx, ev.clientY - cy);
+          if (d < bd) { bd = d; best = { id: c.dataset.id, rx: (ev.clientX - cx) / (b.width / 2), ry: (ev.clientY - cy) / (b.height / 2) }; }
+        });
+        if (best) {
+          const h = Math.abs(best.rx) > Math.abs(best.ry);
+          m = { id: best.id, after: h ? best.rx > 0 : best.ry > 0, side: h ? (best.rx > 0 ? 'r' : 'l') : (best.ry > 0 ? 'b' : 't') };
+        }
+      }
+      setMark(m);
+    };
+    const end = (ev) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      clearInterval(timer);
+      setDrag(null); setMark(null); onOverTree(null);
+      if (!moved) return;
+      suppress.current = true;
+      setTimeout(() => (suppress.current = false), 60);
+      if (ev.type !== 'pointerup') return;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const row = el?.closest('[data-node]');
+      if (row) return onDropTree(n.id, row.dataset.node);
+      if (el?.closest('.tree')) return onDropTree(n.id, null);
+      if (m) {
+        const a = list.filter((x) => x.id !== n.id);
+        const ti = a.findIndex((x) => x.id === m.id);
+        a.splice(m.after ? ti + 1 : ti, 0, list.find((x) => x.id === n.id));
+        setOrder(a);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  return (
+    <div className="board" ref={wrap}>
+      {list.map((n) => (
+        <div key={n.id} data-id={n.id} className={'card ' + n.kind + (drag?.id === n.id ? ' dragging' : '') + (mark?.id === n.id ? ' mk-' + mark.side : '')}>
+          <div className="card-head" onPointerDown={(e) => start(e, n)}>
+            <button className="card-title" onClick={() => !suppress.current && onOpen(n)}>{MARK[n.kind]} {n.title}</button>
+          </div>
+          <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} placeholder="줄거리를 한두 줄로"
+            onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
+          <div className="card-foot">
+            <span>{n.kind === 'folder' ? `폴더 · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})${(n.files || []).length ? ` · 파일 ${n.files.length}` : ''}`}</span>
+            <span><button onClick={() => shift(list, n.id, -1)} aria-label="앞으로">←</button><button onClick={() => shift(list, n.id, 1)} aria-label="뒤로">→</button></span>
+          </div>
+        </div>
+      ))}
+      {drag && createPortal(<div className="ghost" style={{ left: drag.x, top: drag.y, width: drag.w }}>{drag.label}</div>, document.body)}
     </div>
   );
 }
