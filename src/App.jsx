@@ -14,6 +14,7 @@ const KIND = { folder: '폴더', doc: '글', ref: '자료' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇' };
 const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
 const DEF = { font: 'Noto Serif KR', size: 17, track: -0.02 };
+const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
 const loadPrefs = () => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('psg-prefs')) }; } catch { return DEF; } };
 
 export default function App() {
@@ -105,6 +106,8 @@ function Workspace({ user }) {
   const versions = useRef({});
   const dragId = useRef(null);
   const menu = useRef(null);
+  const [scope, setScope] = useState(null);
+  const [over, setOver] = useState(null);
 
   const setPref = (k, v) => setPrefs((p) => {
     const n = { ...p, [k]: v };
@@ -142,7 +145,7 @@ function Workspace({ user }) {
     const parent = sel ? (sel.kind === 'folder' ? sel.id : sel.parent_id) : null;
     const position = nodes.filter((n) => n.parent_id === parent).length;
     const { data, error } = await supabase.from('nodes')
-      .insert({ kind, parent_id: parent, position, title: '새 ' + KIND[kind] }).select().single();
+      .insert({ kind, parent_id: parent, position, title: kind === 'folder' && !parent ? '새 작품' : '새 ' + KIND[kind] }).select().single();
     if (error) return fail(error);
     versions.current[data.id] = data.version;
     setNodes((ns) => [...ns, data]);
@@ -167,10 +170,25 @@ function Workspace({ user }) {
     setSelId(null);
   }
 
-  function moveNode(node, parent) {
+  async function moveTo(node, parent, beforeId) {
     const pid = parent || null;
-    patch(node.id, { parent_id: pid, position: nodes.filter((n) => n.parent_id === pid).length });
+    const sibs = (kids[pid ?? 'root'] || []).filter((n) => n.id !== node.id);
+    const at = beforeId ? sibs.findIndex((n) => n.id === beforeId) : sibs.length;
+    sibs.splice(at < 0 ? sibs.length : at, 0, { ...node, parent_id: pid });
+    setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, parent_id: pid } : n)));
     if (pid) setOpen((o) => new Set(o).add(pid));
+    fail((await supabase.from('nodes').update({ parent_id: pid }).eq('id', node.id)).error);
+    setOrder(sibs);
+  }
+  function dropTree(target) {
+    const id = dragId.current;
+    dragId.current = null;
+    setOver(null);
+    const node = nodes.find((n) => n.id === id);
+    if (!node || (target && descendants(id).has(target.id))) return;
+    if (!target) return moveTo(node, null);
+    if (target.kind === 'folder') return moveTo(node, target.id);
+    moveTo(node, target.parent_id, target.id);
   }
 
   async function setOrder(list) {
@@ -208,15 +226,20 @@ function Workspace({ user }) {
     return 'saved';
   }
 
-  const scopeId = sel && sel.kind !== 'ref' ? sel.id : null;
-  const scopeName = scopeId ? sel.title : '전체 원고';
+  const folderOf = sel ? (sel.kind === 'folder' ? sel : nodes.find((n) => n.id === sel.parent_id)) : null;
+  const avail = { doc: sel?.kind === 'doc', folder: !!folderOf, all: true };
+  const eff = scope && avail[scope] ? scope : avail.doc ? 'doc' : avail.folder ? 'folder' : 'all';
+  const scopeNode = eff === 'doc' ? sel : eff === 'folder' ? folderOf : null;
+  const scopeName = scopeNode ? scopeNode.title : '전체 원고';
   const stamp = new Date().toISOString().slice(0, 10);
   const flatten = () => {
     const out = [];
     const walk = (n) => { if (n.kind === 'ref') return; out.push(n); (kids[n.id] || []).forEach(walk); };
-    if (scopeId) walk(sel); else (kids.root || []).forEach(walk);
+    if (scopeNode) walk(scopeNode); else (kids.root || []).forEach(walk);
     return out;
   };
+  const crumbs = [];
+  for (let n = sel; n; n = nodes.find((x) => x.id === n.parent_id)) crumbs.unshift(n);
   const exportAs = async (type) => {
     menu.current?.removeAttribute('open');
     const base = `${APP}-${scopeName}-${stamp}`;
@@ -243,7 +266,10 @@ function Workspace({ user }) {
 
   const renderTree = (pid, depth) => (kids[pid] || []).map((n) => (
     <div key={n.id}>
-      <button className={'row' + (n.id === selId ? ' on' : '')} style={{ paddingLeft: 14 + depth * 16 }} onClick={() => pick(n)}>
+      <button className={'row' + (n.id === selId ? ' on' : '') + (n.id === over ? ' over' : '')} style={{ paddingLeft: 14 + depth * 16 }} onClick={() => pick(n)}
+        draggable onDragStart={() => (dragId.current = n.id)} onDragEnd={() => setOver(null)}
+        onDragOver={(e) => e.preventDefault()} onDragEnter={() => setOver(n.id)}
+        onDrop={(e) => { e.stopPropagation(); dropTree(n); }}>
         <span className="mark">{n.kind === 'folder' && open.has(n.id) ? '▾' : MARK[n.kind]}</span>{n.title}
       </button>
       {n.kind === 'folder' && open.has(n.id) && renderTree(n.id, depth + 1)}
@@ -260,7 +286,10 @@ function Workspace({ user }) {
     <div className="app" style={style}>
       <aside className={'side' + (drawer ? ' show' : '')}>
         <div className="side-head">
-          <h1><button className="brand" onClick={() => { setSelId(null); setDrawer(false); }}>{APP}</button></h1>
+          <div className="brand-row">
+            <h1><button className="brand" onClick={() => { setSelId(null); setDrawer(false); }}>{APP}</button></h1>
+            <button className="close" onClick={() => setDrawer(false)}>닫기 ✕</button>
+          </div>
           <div className="btns">
             <button onClick={() => addNode('doc')}>+ 글</button>
             <button onClick={() => addNode('folder')}>+ 폴더</button>
@@ -268,7 +297,7 @@ function Workspace({ user }) {
           </div>
           <input className="search" placeholder="제목·본문 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        <nav className="tree">
+        <nav className="tree" onDragOver={(e) => e.preventDefault()} onDrop={() => dropTree(null)}>
           {term
             ? hits.length
               ? hits.map((n) => <button key={n.id} className={'row' + (n.id === selId ? ' on' : '')} onClick={() => pick(n)}><span className="mark">{MARK[n.kind]}</span>{n.title}</button>)
@@ -280,6 +309,7 @@ function Workspace({ user }) {
           <button onClick={() => supabase.auth.signOut()}>로그아웃</button>
         </div>
       </aside>
+      {drawer && <div className="scrim" onClick={() => setDrawer(false)} />}
 
       <main className="main">
         <div className="topbar">
@@ -297,10 +327,14 @@ function Workspace({ user }) {
           <details className="pop" ref={menu}>
             <summary>내보내기</summary>
             <div className="pop-body">
-              <p>{scopeName}</p>
+              <fieldset className="scope">
+                <label><input type="radio" name="scope" disabled={!avail.doc} checked={eff === 'doc'} onChange={() => setScope('doc')} /> 이 글만{avail.doc ? ` (${sel.title})` : ''}</label>
+                <label><input type="radio" name="scope" disabled={!avail.folder} checked={eff === 'folder'} onChange={() => setScope('folder')} /> 이 폴더 전체{folderOf ? ` (${folderOf.title})` : ''}</label>
+                <label><input type="radio" name="scope" checked={eff === 'all'} onChange={() => setScope('all')} /> 모든 폴더 (전체 원고)</label>
+              </fieldset>
               <button onClick={() => exportAs('docx')}>Word (.docx)</button>
               <button onClick={() => exportAs('txt')}>텍스트 (.txt)</button>
-              <button onClick={() => exportAs('print')}>인쇄 · PDF 저장</button>
+              <button onClick={() => exportAs('print')}>인쇄 · PDF 저장 (보고 있는 화면)</button>
               <button onClick={() => exportAs('json')}>전체 백업 (.json, 선택)</button>
             </div>
           </details>
@@ -310,10 +344,16 @@ function Workspace({ user }) {
         <div className="work">
           <section className="pane">
             {sel && (
+              <div className="crumbs">
+                <button onClick={() => setSelId(null)}>전체</button>
+                {crumbs.slice(0, -1).map((n) => <span key={n.id}> › <button onClick={() => setSelId(n.id)}>{n.title}</button></span>)}
+              </div>
+            )}
+            {sel && (
               <div className="title-row">
                 <input className="title" key={sel.id + '-' + epoch} defaultValue={sel.title}
                   onBlur={(e) => { const t = e.target.value.trim() || '제목 없음'; if (t !== sel.title) patch(sel.id, { title: t }); }} />
-                <select value={sel.parent_id || ''} onChange={(e) => moveNode(sel, e.target.value)} aria-label="폴더로 이동">
+                <select value={sel.parent_id || ''} onChange={(e) => moveTo(sel, e.target.value)} aria-label="폴더로 이동">
                   <option value="">최상위</option>
                   {nodes.filter((n) => n.kind === 'folder' && !descendants(sel.id).has(n.id)).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
                 </select>
@@ -323,8 +363,14 @@ function Workspace({ user }) {
             )}
             {boardList ? (
               <>
-                {!sel && <p className="hint">전체 보기 · 카드를 끌거나 ← → 로 순서를 바꾸고, 줄거리를 적어 보세요.</p>}
-                {sel && <p className="hint">코르크보드 · 카드를 끌거나 ← → 로 순서를 바꾸세요. 줄거리는 카드에 바로 적어요.</p>}
+                <div className="board-bar">
+                  <span>{sel ? `${sel.title} 코르크보드` : '작품 목록'} · 카드를 끌거나 ← → 로 순서 변경</span>
+                  <span className="btns">
+                    <button onClick={() => addNode('doc')}>+ 글</button>
+                    <button onClick={() => addNode('folder')}>+ {sel ? '폴더' : '작품'}</button>
+                    <button onClick={() => addNode('ref')}>+ 자료</button>
+                  </span>
+                </div>
                 {boardList.length ? (
                   <div className="board">
                     {boardList.map((n) => (
@@ -335,7 +381,7 @@ function Workspace({ user }) {
                         <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} placeholder="줄거리를 한두 줄로"
                           onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
                         <div className="card-foot">
-                          <span>{KIND[n.kind]}{n.kind !== 'folder' ? ` · ${n.body_text.replace(/\s/g, '').length.toLocaleString()}자` : ''}</span>
+                          <span>{n.kind === 'folder' ? `${n.parent_id ? '폴더' : '작품'} · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})`}</span>
                           <span><button onClick={() => shift(boardList, n.id, -1)} aria-label="앞으로">←</button><button onClick={() => shift(boardList, n.id, 1)} aria-label="뒤로">→</button></span>
                         </div>
                       </div>
@@ -359,7 +405,7 @@ function Workspace({ user }) {
 
 function Editor({ node, onSave, onReload }) {
   const [status, setStatus] = useState('saved');
-  const [count, setCount] = useState(node.body_text.replace(/\s/g, '').length);
+  const [cnt, setCnt] = useState(countOf(node.body_text));
   const timer = useRef(null);
   const pending = useRef(null);
   const busy = useRef(false);
@@ -381,7 +427,7 @@ function Editor({ node, onSave, onReload }) {
     content: node.content || '',
     onUpdate: ({ editor }) => {
       const text = editor.getText({ blockSeparator: '\n\n' });
-      setCount(text.replace(/\s/g, '').length);
+      setCnt(countOf(text));
       pending.current = { json: editor.getJSON(), text };
       setStatus('dirty');
       clearTimeout(timer.current);
@@ -406,7 +452,7 @@ function Editor({ node, onSave, onReload }) {
         <T label="인용" cmd={() => c().toggleBlockquote().run()} active={editor.isActive('blockquote')} />
         <T label="구분선" cmd={() => c().setHorizontalRule().run()} />
         <T label="되돌리기" cmd={() => c().undo().run()} />
-        <span className="status">{count.toLocaleString()}자 · {STATUS[status] || ''}</span>
+        <span className="status">공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span>
       </div>
       {status === 'conflict' && (
         <div className="banner">
