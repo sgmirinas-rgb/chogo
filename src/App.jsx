@@ -334,7 +334,7 @@ function Workspace({ user }) {
             ? hits.length
               ? hits.map((n) => <button key={n.id} className={'row' + (n.id === selId ? ' on' : '')} onClick={() => pick(n)}><span className="mark">{MARK[n.kind]}</span>{n.title}</button>)
               : <p className="empty">검색 결과가 없어요.</p>
-            : nodes.length ? renderTree('root', 0) : <p className="empty">"+ 글"을 눌러 첫 글을 시작하세요.</p>}
+            : nodes.length ? renderTree('root', 0) : null}
         </nav>
         <div className="side-foot">
           <span className="who">{user.email}</span>
@@ -401,7 +401,7 @@ function Workspace({ user }) {
             {boardList ? (
               <>
                 <div className="board-bar">
-                  <span>{sel ? `${sel.title} 코르크보드` : '폴더 목록'} · 카드를 끌거나 ← → 로 순서 변경</span>
+                  <span />
                   <span className="btns">
                     <button onClick={() => addNode('doc')}>+ 글</button>
                     <button onClick={() => addNode('folder')}>+ 폴더</button>
@@ -411,7 +411,7 @@ function Workspace({ user }) {
                 {boardList.length ? (
                   <Board list={boardList} kids={kids} epoch={epoch} patch={patch} shift={shift} setOrder={setOrder} onOpen={openCard} onOverTree={setOver}
                     onDropTree={(id, tid) => { dragId.current = id; dropTree(nodes.find((x) => x.id === tid)); }} />
-                ) : <p className="empty big">비어 있어요. 왼쪽에서 + 글 / + 폴더 / + 자료로 채워 보세요.</p>}
+                ) : null}
               </>
             ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load}
               extra={sel.kind === 'ref' && <Files node={sel} user={user} patch={patch} setErr={setErr} />} />}
@@ -619,7 +619,7 @@ function Board({ list, kids, epoch, patch, shift, setOrder, onOpen, onDropTree, 
           <div className="card-head" onPointerDown={(e) => start(e, n)}>
             <button className="card-title" onClick={() => !suppress.current && onOpen(n)}>{MARK[n.kind]} {n.title}</button>
           </div>
-          <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} placeholder="줄거리를 한두 줄로"
+          <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} 
             onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
           <div className="card-foot">
             <span>{n.kind === 'folder' ? `폴더 · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})${(n.files || []).length ? ` · 파일 ${n.files.length}` : ''}`}</span>
