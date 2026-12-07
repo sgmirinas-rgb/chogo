@@ -215,6 +215,6 @@ button:active { transform: scale(.97); }
 
 /* 홈 화면 앱: 상태표시줄 아래 흐려지는 구간만큼 화면 전체를 아래로 내림. 숫자(20px)를 키우면 더 내려감 */
 :root { --top-gap: 0px; }
-@media (display-mode: standalone) { :root { --top-gap: 20px; } }
+@media (display-mode: standalone) { :root { --top-gap: 40px; } }
 .app { padding-top: calc(env(safe-area-inset-top, 0px) + var(--top-gap)); }
 @media (max-width: 760px) { .side-head { padding-top: calc(env(safe-area-inset-top, 0px) + var(--top-gap) + 16px); } }
