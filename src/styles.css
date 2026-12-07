@@ -105,7 +105,8 @@ button:active { transform: scale(.97); }
 .danger { color: var(--muted); }
 .hint { width: min(var(--col), 100%); margin: 12px auto 0; padding: 0 24px; color: var(--muted); font-size: 13px; }
 
-.board { width: min(var(--col), 100%); margin: 0 auto; padding: 14px 24px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
+.wide .crumbs, .wide .title-row, .wide .board-bar, .wide .board { width: 100%; }
+.board { width: min(var(--col), 100%); margin: 0 auto; padding: 14px 24px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
 .card { border: 1px solid var(--ink); background: #fff; display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 8px; }
 .card.folder { background: var(--soft); }
 .card.ref { border-style: dashed; }
@@ -156,6 +157,7 @@ button:active { transform: scale(.97); }
   .pop { order: 2; }
   .brk { display: block; order: 3; flex-basis: 100%; height: 0; }
   .topbar select { order: 4; flex: 1; min-width: 0; }
+  .board { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
   .tb-slot { order: 5; flex-basis: 100%; margin: 0; padding: 0; border: 0; }
   .fmt { flex-wrap: wrap; }
   .title-row { flex-wrap: wrap; }

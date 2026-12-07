@@ -380,7 +380,7 @@ function Workspace({ user }) {
 
         <div className="work">
           <section className="pane">
-            <div className="fade" key={selId ?? 'root'}>
+            <div className={'fade' + (boardList ? ' wide' : '')} key={selId ?? 'root'}>
             {sel && (
               <div className="crumbs">
                 <button onClick={() => setSelId(null)}>전체</button>
