@@ -6,10 +6,14 @@ import { supabase } from './supabase';
 
 const APP = 'PSG Writing';
 const FONTS = [
-  ['Noto Serif KR', '명조 (기본)', 'serif'], ['Nanum Myeongjo', '나눔명조', 'serif'],
-  ['Gowun Batang', '고운바탕', 'serif'], ['Noto Sans KR', '고딕', 'sans'], ['Nanum Gothic', '나눔고딕', 'sans'],
+  ['Noto Serif KR', '본명조 (기본)', 'serif'], ['Nanum Myeongjo', '나눔명조', 'serif'],
+  ['Gowun Batang', '고운바탕', 'serif'], ['Hahmlet', '함렛', 'serif'], ['Song Myung', '송명', 'serif'],
+  ['Noto Sans KR', '본고딕', 'sans'], ['Nanum Gothic', '나눔고딕', 'sans'],
+  ['Gowun Dodum', '고운돋움', 'sans'], ['IBM Plex Sans KR', 'IBM 플렉스', 'sans'],
+  ['Nanum Gothic Coding', '나눔고딕코딩', 'sans'],
+  ['Gaegu', '개구 (손글씨)', 'sans'], ['Nanum Pen Script', '나눔손글씨 펜', 'sans'],
 ];
-const SIZES = [14, 15, 16, 17, 18, 20, 22];
+const SIZES = [12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 32];
 const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
 const KIND = { folder: '폴더', doc: '글', ref: '자료' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇' };
@@ -307,6 +311,7 @@ function Workspace({ user }) {
   const hits = term ? nodes.filter((n) => n.kind !== 'folder' && (n.title.toLowerCase().includes(term) || n.body_text.toLowerCase().includes(term))) : [];
   const fam = FONTS.find((f) => f[0] === prefs.font) || FONTS[0];
   const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--lh': prefs.line / 100 };
+  const showType = (sel && sel.kind !== 'folder') || (pinned && pinned.id !== selId);
   const boardList = !sel ? kids.root || [] : sel.kind === 'folder' ? kids[sel.id] || [] : null;
 
   return (
@@ -342,6 +347,7 @@ function Workspace({ user }) {
         <div className="topbar">
           <button className="menu" onClick={toggleSide}>☰ 목록</button>
           <div className="topbar-in">
+          {showType && <>
           <select value={prefs.font} onChange={(e) => setPref('font', e.target.value)} aria-label="글꼴">
             {FONTS.map((f) => <option key={f[0]} value={f[0]}>{f[1]}</option>)}
           </select>
@@ -351,6 +357,7 @@ function Workspace({ user }) {
           <select value={prefs.line} onChange={(e) => setPref('line', +e.target.value)} aria-label="줄 간격">
             {LINES.map((l) => <option key={l} value={l}>줄 간격 {l}%</option>)}
           </select>
+          </>}
           <details className="pop" ref={menu}>
             <summary>내보내기</summary>
             <div className="pop-body">
@@ -365,7 +372,7 @@ function Workspace({ user }) {
               <button onClick={() => exportAs('json')}>전체 백업 (.json, 선택)</button>
             </div>
           </details>
-          <span className="brk" />
+          {showType && <span className="brk" />}
           </div>
         </div>
         {err && <div className="banner">{err} <button onClick={() => setErr('')}>닫기</button></div>}
