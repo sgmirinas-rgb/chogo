@@ -381,7 +381,7 @@ function Workspace({ user }) {
 
       <main className="main">
         <div className="topbar">
-          <button className="menu" onClick={toggleSide}>☰ 목록</button>
+          <button className="menu" onClick={toggleSide} aria-label="목록 열기·닫기">☰<span className="mt"> 목록</span></button>
           <div className="topbar-in">
           {showType && <>
           <select value={prefs.font} onChange={(e) => setPref('font', e.target.value)} aria-label="글꼴">
@@ -510,7 +510,9 @@ function Editor({ node, onSave, onReload, extra, main }) {
   if (!editor) return null;
   const c = () => editor.chain().focus();
   const T = ({ label, cmd, active }) => (
-    <button className={active ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={cmd}>{label}</button>
+    <button className={active ? 'on' : ''} title={label} aria-label={label} onMouseDown={(e) => e.preventDefault()} onClick={cmd}>
+      <span className="g" /><span className="lb">{label}</span>
+    </button>
   );
   const fmt = (
     <div className="fmt">
