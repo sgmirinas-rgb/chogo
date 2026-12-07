@@ -385,18 +385,21 @@ function Workspace({ user }) {
               <div className="crumbs">
                 <button onClick={() => setSelId(null)}>전체</button>
                 {crumbs.slice(0, -1).map((n) => <span key={n.id}> › <button onClick={() => setSelId(n.id)}>{n.title}</button></span>)}
-              </div>
-            )}
-            {sel && (
-              <div className="title-row">
-                <input className="title" key={sel.id + '-' + epoch} defaultValue={sel.title}
-                  onBlur={(e) => { const t = e.target.value.trim() || '제목 없음'; if (t !== sel.title) patch(sel.id, { title: t }); }} />
+                <span className="acts">
                 <select value={sel.parent_id || ''} onChange={(e) => moveTo(sel, e.target.value)} aria-label="폴더로 이동">
                   <option value="">최상위</option>
                   {nodes.filter((n) => n.kind === 'folder' && !descendants(sel.id).has(n.id)).map((n) => <option key={n.id} value={n.id}>{n.title}</option>)}
                 </select>
                 {sel.kind !== 'folder' && <button onClick={() => setPinId(sel.id)}>옆에 고정</button>}
                 <button className="danger" onClick={() => remove(sel)}>삭제</button>
+                </span>
+              </div>
+            )}
+            {sel && (
+              <div className="title-row">
+                <input className="title" key={sel.id + '-' + epoch} defaultValue={sel.title}
+                  onBlur={(e) => { const t = e.target.value.trim() || '제목 없음'; if (t !== sel.title) patch(sel.id, { title: t }); }} />
+                <span id="stat-slot" className="stat-slot" />
               </div>
             )}
             {boardList ? (
@@ -465,7 +468,8 @@ function Editor({ node, onSave, onReload, extra, main }) {
   useEffect(() => () => { clearTimeout(timer.current); flush(); }, []);
 
   const [slot, setSlot] = useState(null);
-  useEffect(() => { if (main) setSlot(document.getElementById('tb-slot')); }, []);
+  const [stat, setStat] = useState(null);
+  useEffect(() => { if (main) { setSlot(document.getElementById('tb-slot')); setStat(document.getElementById('stat-slot')); } }, []);
   if (!editor) return null;
   const c = () => editor.chain().focus();
   const T = ({ label, cmd, active }) => (
@@ -483,13 +487,11 @@ function Editor({ node, onSave, onReload, extra, main }) {
         <T label="되돌리기" cmd={() => c().undo().run()} />
     </div>
   );
+  const st = <span className="stat">공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span>;
   return (
     <>
       {main && slot && createPortal(fmt, slot)}
-      <div className="statline">
-        {!main && fmt}
-        <span className="stat">공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span>
-      </div>
+      {main ? stat && createPortal(st, stat) : <div className="statline">{fmt}{st}</div>}
       {status === 'conflict' && (
         <div className="banner">
           다른 기기에서 먼저 수정했어요. 지금 화면의 글을 복사해 둔 뒤 최신 내용을 불러오세요.

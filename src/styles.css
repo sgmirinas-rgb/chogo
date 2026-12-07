@@ -95,9 +95,13 @@ button:active { transform: scale(.97); }
 .pane { flex: 1; min-width: 0; overflow: auto; }
 .pin { border-left: 1px solid var(--ink); background: #fafafa; }
 .pin-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
-.title-row { display: flex; gap: 8px; align-items: center; width: min(var(--col), 100%); margin: 24px auto 0; padding: 0 24px; }
+.title-row { position: sticky; top: 0; z-index: 2; background: var(--paper); display: flex; gap: 12px; align-items: baseline; width: min(var(--col), 100%); margin: 10px auto 0; padding: 0 24px 6px; border-bottom: 1px solid var(--line); }
+.stat-slot { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .title { flex: 1; min-width: 0; border: 0; background: none; font-family: var(--write); font-size: 26px; font-weight: 600; padding: 4px 0; }
-.title-row select, .title-row button { font-size: 13px; padding: 4px 8px; max-width: 130px; }
+.crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.crumbs .acts { margin-left: auto; display: flex; gap: 6px; }
+.crumbs .acts button, .crumbs .acts select { font-size: 13px; padding: 4px 8px; max-width: 130px; border: 1px solid var(--line); background: var(--paper); text-decoration: none; color: var(--ink); }
+.crumbs .acts .danger { color: var(--muted); }
 .danger { color: var(--muted); }
 .hint { width: min(var(--col), 100%); margin: 12px auto 0; padding: 0 24px; color: var(--muted); font-size: 13px; }
 
