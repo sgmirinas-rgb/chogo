@@ -485,7 +485,11 @@ function Editor({ node, onSave, onReload, extra, main }) {
   );
   return (
     <>
-      {main ? slot && createPortal(fmt, slot) : <div className="toolbar">{fmt}</div>}
+      {main && slot && createPortal(fmt, slot)}
+      <div className="statline">
+        {!main && fmt}
+        <span className="stat">공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span>
+      </div>
       {status === 'conflict' && (
         <div className="banner">
           다른 기기에서 먼저 수정했어요. 지금 화면의 글을 복사해 둔 뒤 최신 내용을 불러오세요.
@@ -494,7 +498,6 @@ function Editor({ node, onSave, onReload, extra, main }) {
       )}
       {extra}
       <EditorContent editor={editor} className="page" />
-      <div className="statusbar"><span>공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span></div>
     </>
   );
 }
