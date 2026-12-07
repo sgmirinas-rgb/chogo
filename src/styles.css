@@ -99,6 +99,8 @@ button:active { transform: scale(.97); }
 .stat-slot { margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .title { flex: 1; min-width: 0; border: 0; background: none; font-family: var(--write); font-size: 26px; font-weight: 600; padding: 4px 0; }
 .crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.crumbs .trail { flex: 1; min-width: 0; line-height: 28px; }
+.crumbs .trail button { display: inline; line-height: inherit; vertical-align: baseline; -webkit-appearance: none; appearance: none; }
 .crumbs .acts { margin-left: auto; display: flex; gap: 6px; }
 .crumbs .acts button, .crumbs .acts select { font-size: 13px; padding: 4px 8px; max-width: 130px; border: 1px solid var(--line); background: var(--paper); text-decoration: none; color: var(--ink); }
 .crumbs .acts .danger { color: var(--muted); }
@@ -210,3 +212,6 @@ button:active { transform: scale(.97); }
   .app { grid-template-columns: 240px 1fr; }
   .side > * { min-width: 240px; }
 }
+
+.topbar { padding-top: calc(env(safe-area-inset-top, 0px) + 10px); }
+.side-head { padding-top: calc(env(safe-area-inset-top, 0px) + 16px); }

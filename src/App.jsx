@@ -420,8 +420,8 @@ function Workspace({ user }) {
             <div className={'fade' + (boardList ? ' wide' : '')} key={selId ?? 'root'}>
             {sel && (
               <div className="crumbs">
-                <button onClick={() => setSelId(null)}>전체</button>
-                {crumbs.slice(0, -1).map((n) => <span key={n.id}> › <button onClick={() => setSelId(n.id)}>{n.title}</button></span>)}
+                <span className="trail"><button onClick={() => setSelId(null)}>전체</button>
+                {crumbs.slice(0, -1).map((n) => <span key={n.id}> › <button onClick={() => setSelId(n.id)}>{n.title}</button></span>)}</span>
                 <span className="acts">
                 <select value={sel.parent_id || ''} onChange={(e) => moveTo(sel, e.target.value)} aria-label="폴더로 이동">
                   <option value="">최상위</option>
