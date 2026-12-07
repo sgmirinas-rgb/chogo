@@ -334,7 +334,7 @@ function Workspace({ user }) {
             ? hits.length
               ? hits.map((n) => <button key={n.id} className={'row' + (n.id === selId ? ' on' : '')} onClick={() => pick(n)}><span className="mark">{MARK[n.kind]}</span>{n.title}</button>)
               : <p className="empty">검색 결과가 없어요.</p>
-            : nodes.length ? renderTree('root', 0) : null}
+            : nodes.length ? renderTree('root', 0) : <p className="empty">"+ 글"을 눌러 첫 글을 시작하세요.</p>}
         </nav>
         <div className="side-foot">
           <span className="who">{user.email}</span>
@@ -357,6 +357,7 @@ function Workspace({ user }) {
           <select value={prefs.line} onChange={(e) => setPref('line', +e.target.value)} aria-label="줄 간격">
             {LINES.map((l) => <option key={l} value={l}>줄 간격 {l}%</option>)}
           </select>
+          <div id="tb-slot" className="tb-slot" />
           </>}
           <details className="pop" ref={menu}>
             <summary>내보내기</summary>
@@ -413,7 +414,7 @@ function Workspace({ user }) {
                     onDropTree={(id, tid) => { dragId.current = id; dropTree(nodes.find((x) => x.id === tid)); }} />
                 ) : null}
               </>
-            ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load}
+            ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load} main
               extra={sel.kind === 'ref' && <Files node={sel} user={user} patch={patch} setErr={setErr} />} />}
             </div>
           </section>
@@ -430,7 +431,7 @@ function Workspace({ user }) {
   );
 }
 
-function Editor({ node, onSave, onReload, extra }) {
+function Editor({ node, onSave, onReload, extra, main }) {
   const [status, setStatus] = useState('saved');
   const [cnt, setCnt] = useState(countOf(node.body_text));
   const timer = useRef(null);
@@ -463,14 +464,15 @@ function Editor({ node, onSave, onReload, extra }) {
   });
   useEffect(() => () => { clearTimeout(timer.current); flush(); }, []);
 
+  const [slot, setSlot] = useState(null);
+  useEffect(() => { if (main) setSlot(document.getElementById('tb-slot')); }, []);
   if (!editor) return null;
   const c = () => editor.chain().focus();
   const T = ({ label, cmd, active }) => (
     <button className={active ? 'on' : ''} onMouseDown={(e) => e.preventDefault()} onClick={cmd}>{label}</button>
   );
-  return (
-    <>
-      <div className="toolbar">
+  const fmt = (
+    <div className="fmt">
         <T label="굵게" cmd={() => c().toggleBold().run()} active={editor.isActive('bold')} />
         <T label="기울임" cmd={() => c().toggleItalic().run()} active={editor.isActive('italic')} />
         <T label="제목1" cmd={() => c().toggleHeading({ level: 1 }).run()} active={editor.isActive('heading', { level: 1 })} />
@@ -479,8 +481,11 @@ function Editor({ node, onSave, onReload, extra }) {
         <T label="인용" cmd={() => c().toggleBlockquote().run()} active={editor.isActive('blockquote')} />
         <T label="구분선" cmd={() => c().setHorizontalRule().run()} />
         <T label="되돌리기" cmd={() => c().undo().run()} />
-        <span className="status">공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span>
-      </div>
+    </div>
+  );
+  return (
+    <>
+      {main ? slot && createPortal(fmt, slot) : <div className="toolbar">{fmt}</div>}
       {status === 'conflict' && (
         <div className="banner">
           다른 기기에서 먼저 수정했어요. 지금 화면의 글을 복사해 둔 뒤 최신 내용을 불러오세요.
@@ -489,6 +494,7 @@ function Editor({ node, onSave, onReload, extra }) {
       )}
       {extra}
       <EditorContent editor={editor} className="page" />
+      <div className="statusbar"><span>공백 포함 {cnt[0].toLocaleString()}자 · 제외 {cnt[1].toLocaleString()}자 · {STATUS[status] || ''}</span></div>
     </>
   );
 }
@@ -619,7 +625,7 @@ function Board({ list, kids, epoch, patch, shift, setOrder, onOpen, onDropTree, 
           <div className="card-head" onPointerDown={(e) => start(e, n)}>
             <button className="card-title" onClick={() => !suppress.current && onOpen(n)}>{MARK[n.kind]} {n.title}</button>
           </div>
-          <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis} 
+          <textarea key={n.id + '-' + epoch} defaultValue={n.synopsis}
             onBlur={(e) => e.target.value !== n.synopsis && patch(n.id, { synopsis: e.target.value })} />
           <div className="card-foot">
             <span>{n.kind === 'folder' ? `폴더 · ${(kids[n.id] || []).length}개` : `${KIND[n.kind]} · ${countOf(n.body_text)[0].toLocaleString()}자 (공백 제외 ${countOf(n.body_text)[1].toLocaleString()})${(n.files || []).length ? ` · 파일 ${n.files.length}` : ''}`}</span>

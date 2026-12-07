@@ -117,10 +117,22 @@ button:active { transform: scale(.97); }
 .card-foot { display: flex; flex-wrap: wrap; gap: 4px; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
 .card-foot button { padding: 1px 8px; margin-left: 4px; }
 
-.toolbar { position: sticky; top: 0; z-index: 2; background: var(--paper); display: flex; gap: 4px; flex-wrap: wrap; align-items: center; width: min(var(--col), 100%); margin: 10px auto 0; padding: 8px 24px; border-bottom: 1px solid var(--line); }
-.toolbar button { font-size: 13px; padding: 3px 9px; }
-.toolbar button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
-.status { margin-left: auto; font-size: 12px; color: var(--muted); }
+.tb-slot { display: flex; margin-left: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
+.toolbar { position: sticky; top: 0; z-index: 2; background: var(--paper); padding: 6px 14px; border-bottom: 1px solid var(--line); }
+.fmt { display: flex; gap: 1px; align-items: center; }
+.fmt button { border: 0; background: transparent; padding: 3px 7px; font-size: 13px; }
+.fmt button:hover { background: var(--soft); }
+.fmt button.on { background: #d9d9d9; color: var(--ink); }
+.fmt button:nth-child(1) { font-weight: 700; }
+.fmt button:nth-child(2) { font-style: italic; }
+.fmt button:nth-child(3) { font-size: 16px; font-weight: 700; }
+.fmt button:nth-child(4) { font-size: 14px; font-weight: 700; }
+.fmt button:nth-child(5)::before { content: '•\00a0'; }
+.fmt button:nth-child(6) { box-shadow: inset 2px 0 0 var(--ink); padding-left: 9px; color: var(--muted); }
+.fmt button:nth-child(7)::before { content: '—\00a0'; }
+.fmt button:nth-child(8)::before { content: '↶\00a0'; }
+.statusbar { position: sticky; bottom: 0; background: var(--paper); border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.statusbar span { display: block; width: min(var(--col), 100%); margin: 0 auto; padding: 6px 24px; }
 .page { width: min(var(--col), 100%); margin: 0 auto; padding: 18px 24px 30vh; }
 .ProseMirror { outline: none; font-family: var(--write); font-size: var(--size); line-height: var(--lh, 1.9); min-height: 50vh; }
 .ProseMirror > p { margin: 0 0 .55em; text-indent: 1em; }
@@ -141,6 +153,9 @@ button:active { transform: scale(.97); }
   .pop { order: 2; }
   .brk { display: block; order: 3; flex-basis: 100%; height: 0; }
   .topbar select { order: 4; flex: 1; min-width: 0; }
+  .tb-slot { order: 5; flex-basis: 100%; margin: 0; padding: 0; border: 0; }
+  .fmt { flex-wrap: wrap; }
+  .statusbar span { padding-left: 16px; padding-right: 16px; }
   .title-row { flex-wrap: wrap; }
   .title { flex-basis: 100%; }
   .files { padding-left: 16px; padding-right: 16px; }
@@ -154,18 +169,7 @@ button:active { transform: scale(.97); }
   .app.collapsed .side { visibility: hidden; transition: visibility 0s .3s; }
 }
 @media print {
-  .side, .topbar, .toolbar, .title-row select, .title-row button, .banner, .pin, .hint, .crumbs, .board-bar { display: none !important; }
+  .side, .topbar, .toolbar, .statusbar, .title-row select, .title-row button, .banner, .pin, .hint, .crumbs, .board-bar { display: none !important; }
   html, body, #root, .app, .main, .work, .pane { height: auto !important; overflow: visible !important; display: block; }
   .page, .title-row { width: 100%; padding: 0; margin: 0; }
 }
-.toolbar button { border-color: transparent; background: transparent; }
-.toolbar button:hover { background: var(--soft); border-color: transparent; }
-.toolbar button.on { background: #d9d9d9; color: var(--ink); border-color: transparent; }
-.toolbar button:nth-child(1) { font-weight: 700; }
-.toolbar button:nth-child(2) { font-style: italic; }
-.toolbar button:nth-child(3) { font-size: 17px; font-weight: 700; }
-.toolbar button:nth-child(4) { font-size: 15px; font-weight: 700; }
-.toolbar button:nth-child(5)::before { content: '•  '; }
-.toolbar button:nth-child(6) { box-shadow: inset 3px 0 0 var(--ink); padding-left: 12px; color: var(--muted); }
-.toolbar button:nth-child(7)::before { content: '—  '; }
-.toolbar button:nth-child(8)::before { content: '↶  '; }
