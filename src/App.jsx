@@ -115,6 +115,10 @@ function Workspace({ user }) {
   const [over, setOver] = useState(null);
   const [menuId, setMenuId] = useState(null);
   const [collapsed, setCollapsed] = useState(false);
+  const ready = useRef(false);
+  const first = useRef(true);
+  const nodesRef = useRef([]);
+  nodesRef.current = nodes;
 
   const setPref = (k, v) => setPrefs((p) => {
     const n = { ...p, [k]: v };
@@ -122,14 +126,46 @@ function Workspace({ user }) {
     return n;
   });
 
-  async function load() {
+  function reveal(id, list = nodesRef.current) {
+    const add = [];
+    for (let n = list.find((x) => x.id === id); n && n.parent_id; n = list.find((x) => x.id === n.parent_id)) add.push(n.parent_id);
+    if (add.length) setOpen((o) => new Set([...o, ...add]));
+  }
+  async function load(initial) {
     const { data, error } = await supabase.from('nodes').select('*').order('created_at');
     if (error) return setErr(error.message);
     data.forEach((n) => (versions.current[n.id] = n.version));
     setNodes(data);
     setEpoch((e) => e + 1);
+    if (initial === true) {
+      const h = decodeURIComponent(location.hash.slice(1));
+      let last = null;
+      try { last = localStorage.getItem('psg-last'); } catch {}
+      const id = [h, last].find((x) => x && data.some((n) => n.id === x));
+      ready.current = true;
+      if (id) { reveal(id, data); setSelId(id); } else first.current = false;
+    }
   }
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(true); }, []);
+  useEffect(() => {
+    const onPop = () => {
+      const id = decodeURIComponent(location.hash.slice(1));
+      setSelId(id || null);
+      if (id) reveal(id);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+  useEffect(() => {
+    if (!ready.current) return;
+    const cur = decodeURIComponent(location.hash.slice(1));
+    if ((selId || '') !== cur) {
+      const url = selId ? '#' + selId : location.pathname + location.search;
+      if (first.current) history.replaceState(null, '', url); else history.pushState(null, '', url);
+    }
+    first.current = false;
+    try { selId ? localStorage.setItem('psg-last', selId) : localStorage.removeItem('psg-last'); } catch {}
+  }, [selId]);
   useEffect(() => {
     if (!menuId) return;
     const close = () => setMenuId(null);
