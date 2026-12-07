@@ -158,3 +158,14 @@ button:active { transform: scale(.97); }
   html, body, #root, .app, .main, .work, .pane { height: auto !important; overflow: visible !important; display: block; }
   .page, .title-row { width: 100%; padding: 0; margin: 0; }
 }
+.toolbar button { border-color: transparent; background: transparent; }
+.toolbar button:hover { background: var(--soft); border-color: transparent; }
+.toolbar button.on { background: #d9d9d9; color: var(--ink); border-color: transparent; }
+.toolbar button:nth-child(1) { font-weight: 700; }
+.toolbar button:nth-child(2) { font-style: italic; }
+.toolbar button:nth-child(3) { font-size: 17px; font-weight: 700; }
+.toolbar button:nth-child(4) { font-size: 15px; font-weight: 700; }
+.toolbar button:nth-child(5)::before { content: '•  '; }
+.toolbar button:nth-child(6) { box-shadow: inset 3px 0 0 var(--ink); padding-left: 12px; color: var(--muted); }
+.toolbar button:nth-child(7)::before { content: '—  '; }
+.toolbar button:nth-child(8)::before { content: '↶  '; }
