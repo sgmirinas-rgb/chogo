@@ -18,7 +18,7 @@ const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
 const KIND = { folder: '폴더', doc: '글', ref: '자료' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇' };
 const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
-const DEF = { font: 'Noto Serif KR', size: 17, line: 190 };
+const DEF = { font: 'Noto Serif KR', size: 17, line: 190, para: 30 };
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
 const loadPrefs = () => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('psg-prefs')) }; } catch { return DEF; } };
 
@@ -71,7 +71,7 @@ function download(name, data, type) {
   URL.revokeObjectURL(a.href);
 }
 
-async function buildDocx(items, font, line) {
+async function buildDocx(items, font, line, para) {
   const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import('docx');
   const H = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
   const runs = (c = []) => c.map((t) => {
@@ -92,7 +92,7 @@ async function buildDocx(items, font, line) {
     ...(n.kind === 'doc' ? blocks(n.content?.content) : []),
   ]);
   const doc = new Document({
-    styles: { default: { document: { run: { font, size: 22 }, paragraph: { spacing: { line } } } } },
+    styles: { default: { document: { run: { font, size: 22 }, paragraph: { spacing: { line, after: para } } } } },
     sections: [{ children }],
   });
   return Packer.toBlob(doc);
@@ -265,7 +265,7 @@ function Workspace({ user }) {
       return download(base + '.txt', items.map((n) => (n.kind === 'folder' ? `# ${n.title}\n\n` : `${n.title}\n\n${n.body_text}\n\n* * *\n\n`)).join(''), 'text/plain');
     try {
       const sans = FONTS.find((f) => f[0] === prefs.font)?.[2] === 'sans';
-      download(base + '.docx', await buildDocx(items, sans ? '맑은 고딕' : '바탕', prefs.line * 2));
+      download(base + '.docx', await buildDocx(items, sans ? '맑은 고딕' : '바탕', prefs.line * 2, Math.round(prefs.para * 2.2)));
     } catch (e) { setErr('Word 파일을 만들지 못했어요: ' + e.message); }
   };
 
@@ -310,7 +310,7 @@ function Workspace({ user }) {
   const term = q.trim().toLowerCase();
   const hits = term ? nodes.filter((n) => n.kind !== 'folder' && (n.title.toLowerCase().includes(term) || n.body_text.toLowerCase().includes(term))) : [];
   const fam = FONTS.find((f) => f[0] === prefs.font) || FONTS[0];
-  const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--lh': prefs.line / 100 };
+  const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--lh': prefs.line / 100, '--pg': prefs.para / 100 + 'em' };
   const showType = (sel && sel.kind !== 'folder') || (pinned && pinned.id !== selId);
   const boardList = !sel ? kids.root || [] : sel.kind === 'folder' ? kids[sel.id] || [] : null;
 
@@ -354,9 +354,10 @@ function Workspace({ user }) {
           <select value={prefs.size} onChange={(e) => setPref('size', +e.target.value)} aria-label="글자 크기">
             {SIZES.map((s) => <option key={s} value={s}>{s}px</option>)}
           </select>
-          <select value={prefs.line} onChange={(e) => setPref('line', +e.target.value)} aria-label="줄 간격">
-            {LINES.map((l) => <option key={l} value={l}>줄 간격 {l}%</option>)}
-          </select>
+          <span className="sqs">
+            <Pick label="줄 간격" icon={ICON_LINE} value={prefs.line} options={LINES} fmt={(v) => v + '%'} onPick={(v) => setPref('line', v)} />
+            <Pick label="문단 간격" icon={ICON_PARA} value={prefs.para} options={PARAS} fmt={(v) => (v ? v + '%' : '없음')} onPick={(v) => setPref('para', v)} />
+          </span>
           <div id="tb-slot" className="tb-slot" />
           </>}
           <details className="pop" ref={menu}>
@@ -640,5 +641,37 @@ function Board({ list, kids, epoch, patch, shift, setOrder, onOpen, onDropTree, 
       ))}
       {drag && createPortal(<div className="ghost" style={{ left: drag.x, top: drag.y, width: drag.w }}>{drag.label}</div>, document.body)}
     </div>
+  );
+}
+
+const PARAS = [0, 10, 20, 30, 40, 55, 80, 100];
+const SVG = { width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' };
+const ICON_LINE = (
+  <svg {...SVG}><path d="M3 2v12M1.3 4L3 2l1.7 2M1.3 12L3 14l1.7-2" /><path d="M8 3.5h7M8 8h7M8 12.5h7" /></svg>
+);
+const ICON_PARA = (
+  <svg {...SVG}><path d="M2 2.5h12M2 5h8M2 11h12M2 13.5h8" /><path d="M13 6.5v3M11.8 7.7L13 6.5l1.2 1.2M11.8 8.3L13 9.5l1.2-1.2" /></svg>
+);
+
+function Pick({ icon, label, value, options, fmt, onPick }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [open]);
+  return (
+    <span className="pick">
+      <button className="sq" aria-label={label} title={`${label} ${fmt(value)}`} onClick={(e) => { e.stopPropagation(); setOpen(!open); }}>{icon}</button>
+      {open && (
+        <div className="pick-body" onClick={(e) => e.stopPropagation()}>
+          <p>{label}</p>
+          {options.map((o) => (
+            <button key={o} className={o === value ? 'on' : ''} onClick={() => { onPick(o); setOpen(false); }}>{fmt(o)}</button>
+          ))}
+        </div>
+      )}
+    </span>
   );
 }
