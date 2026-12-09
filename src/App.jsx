@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useEditor, EditorContent } from '@tiptap/react';
+import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
+import { Node as TNode } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { supabase } from './supabase';
 
@@ -85,6 +86,7 @@ async function buildDocx(items, font, line, para) {
     if (b.type === 'heading') return [new Paragraph({ heading: H[b.attrs.level + 1], children: runs(b.content) })];
     if (b.type === 'bulletList') return b.content.flatMap((li) => (li.content || []).map((p) => new Paragraph({ children: runs(p.content), bullet: { level: 0 } })));
     if (b.type === 'blockquote') return blocks(b.content, true);
+    if (b.type === 'dataTable') return b.attrs?.data?.cols?.length ? [tableOf(b.attrs.data)] : [];
     if (b.type === 'horizontalRule') return [new Paragraph({ text: '* * *', alignment: 'center' })];
     return [];
   });
@@ -380,7 +382,6 @@ function Workspace({ user }) {
             <button onClick={() => addNode('doc')}>+ 글</button>
             <button onClick={() => addNode('folder')}>+ 폴더</button>
             <button onClick={() => addNode('ref')}>+ 자료</button>
-            <button onClick={() => addNode('table')}>+ 표</button>
           </div>
           <input className="search" placeholder="제목·본문 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
@@ -466,7 +467,6 @@ function Workspace({ user }) {
                     <button onClick={() => addNode('doc')}>+ 글</button>
                     <button onClick={() => addNode('folder')}>+ 폴더</button>
                     <button onClick={() => addNode('ref')}>+ 자료</button>
-                    <button onClick={() => addNode('table')}>+ 표</button>
                   </span>
                 </div>
                 {boardList.length ? (
@@ -513,7 +513,7 @@ function Editor({ node, onSave, onReload, extra, main }) {
   };
 
   const editor = useEditor({
-    extensions: [StarterKit],
+    extensions: [StarterKit, DataTable],
     content: DRAFTS[node.id]?.json || node.content || '',
     onUpdate: ({ editor }) => {
       const text = editor.getText({ blockSeparator: '\n\n' });
@@ -546,6 +546,7 @@ function Editor({ node, onSave, onReload, extra, main }) {
         <T label="목록" cmd={() => c().toggleBulletList().run()} active={editor.isActive('bulletList')} />
         <T label="인용" cmd={() => c().toggleBlockquote().run()} active={editor.isActive('blockquote')} />
         <T label="구분선" cmd={() => c().setHorizontalRule().run()} />
+        <T label="표" cmd={() => c().insertContent([{ type: 'dataTable', attrs: { data: newTable() } }, { type: 'paragraph' }]).run()} />
         <T label="되돌리기" cmd={() => c().undo().run()} />
     </div>
   );
@@ -743,12 +744,12 @@ const newTable = () => ({
   cols: [{ id: uid(), name: '이름', type: 'text' }, { id: uid(), name: '내용', type: 'text' }],
   rows: [{ id: uid(), cells: {} }, { id: uid(), cells: {} }, { id: uid(), cells: {} }],
 });
-const swap = (list, id, dir) => {
-  const i = list.findIndex((x) => x.id === id), j = i + dir;
-  if (j < 0 || j >= list.length) return list;
-  const a = [...list];
-  [a[i], a[j]] = [a[j], a[i]];
-  return a;
+const place = (list, id, target, after) => {
+  const item = list.find((x) => x.id === id);
+  const rest = list.filter((x) => x.id !== id);
+  const t = rest.findIndex((x) => x.id === target);
+  rest.splice(after ? t + 1 : t, 0, item);
+  return rest;
 };
 const coerce = (v, type) => {
   if (type === 'check') return v === true;
@@ -757,47 +758,22 @@ const coerce = (v, type) => {
   return typeof v === 'boolean' || v == null ? '' : String(v);
 };
 const tableText = (d) =>
-  d.cols.map((c) => c.name).join('\t') + '\n' +
-  d.rows.map((r) => d.cols.map((c) => (r.cells[c.id] === true ? '✓' : r.cells[c.id] ?? '')).join('\t')).join('\n');
+  (d.cols || []).map((c) => c.name).join('\t') + '\n' +
+  (d.rows || []).map((r) => d.cols.map((c) => (r.cells[c.id] === true ? '✓' : r.cells[c.id] ?? '')).join('\t')).join('\n');
 
-function TableView({ node, onSave, onReload, main }) {
-  const [data, setData] = useState(() => DRAFTS[node.id]?.json || node.content || newTable());
-  const [status, setStatus] = useState('saved');
-  const [menu, setMenu] = useState(null);
-  const [stat, setStat] = useState(null);
-  const timer = useRef(null), pending = useRef(null), busy = useRef(false), dirty = useRef(false);
+function TableGrid({ data, change, del }) {
   const { cols = [], rows = [] } = data;
-
-  const flush = async () => {
-    if (busy.current || !pending.current) return;
-    busy.current = true;
-    const p = pending.current;
-    pending.current = null;
-    setStatus('saving');
-    const r = await onSave(node.id, p.json, p.text);
-    busy.current = false;
-    if (pending.current && r === 'saved') flush();
-    else setStatus(r);
-  };
-  useEffect(() => { if (main) setStat(document.getElementById('stat-slot')); }, []);
+  const [menu, setMenu] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [mark, setMark] = useState(null);
+  const wrap = useRef(null);
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
     document.addEventListener('click', close);
     return () => document.removeEventListener('click', close);
   }, [menu]);
-  useEffect(() => {
-    if (!dirty.current) return;
-    dirty.current = false;
-    pending.current = { json: data, text: tableText({ cols, rows }) };
-    DRAFTS[node.id] = pending.current;
-    setStatus('dirty');
-    clearTimeout(timer.current);
-    timer.current = setTimeout(flush, 800);
-  }, [data]);
-  useEffect(() => () => { clearTimeout(timer.current); flush(); }, []);
 
-  const change = (fn) => { dirty.current = true; setData(fn); };
   const setCol = (id, patch) => change((d) => ({ ...d, cols: d.cols.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
   const setType = (id, type) => change((d) => ({
     ...d,
@@ -805,14 +781,57 @@ function TableView({ node, onSave, onReload, main }) {
     rows: d.rows.map((r) => ({ ...r, cells: { ...r.cells, [id]: coerce(r.cells[id], type) } })),
   }));
   const setCell = (rid, cid, v) => change((d) => ({ ...d, rows: d.rows.map((r) => (r.id === rid ? { ...r, cells: { ...r.cells, [cid]: v } } : r)) }));
-  const addCol = () => change((d) => ({ ...d, cols: [...d.cols, { id: uid(), name: '열 ' + (d.cols.length + 1), type: 'text' }] }));
-  const addRow = () => change((d) => ({ ...d, rows: [...d.rows, { id: uid(), cells: {} }] }));
+  const insCol = (afterId) => change((d) => {
+    const a = [...d.cols];
+    a.splice(afterId == null ? 0 : a.findIndex((c) => c.id === afterId) + 1, 0, { id: uid(), name: '열 ' + (a.length + 1), type: 'text' });
+    return { ...d, cols: a };
+  });
+  const insRow = (afterId) => change((d) => {
+    const a = [...d.rows];
+    a.splice(afterId == null ? 0 : a.findIndex((r) => r.id === afterId) + 1, 0, { id: uid(), cells: {} });
+    return { ...d, rows: a };
+  });
   const delCol = (id) => { if (window.confirm('이 열을 지울까요? 열의 내용도 함께 지워져요.')) change((d) => ({ ...d, cols: d.cols.filter((c) => c.id !== id) })); };
   const delRow = (r) => {
     const empty = Object.values(r.cells).every((v) => v === '' || v === false || v == null);
     if (empty || window.confirm('이 줄을 지울까요?')) change((d) => ({ ...d, rows: d.rows.filter((x) => x.id !== r.id) }));
   };
   const toggle = (key) => (e) => { e.stopPropagation(); setMenu(menu === key ? null : key); };
+
+  function startDrag(e, kind, id) {
+    if (e.button > 0) return;
+    e.preventDefault();
+    const sx = e.clientX, sy = e.clientY;
+    let moved = false, m = null;
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
+      moved = true;
+      setDrag({ kind, id });
+      const p = kind === 'col' ? ev.clientX : ev.clientY;
+      let best = null, bd = Infinity;
+      wrap.current.querySelectorAll(kind === 'col' ? 'th[data-col]' : 'tr[data-row]').forEach((el) => {
+        if (el.dataset[kind] === id) return;
+        const b = el.getBoundingClientRect();
+        const mid = kind === 'col' ? b.left + b.width / 2 : b.top + b.height / 2;
+        if (Math.abs(p - mid) < bd) { bd = Math.abs(p - mid); best = { id: el.dataset[kind], after: p > mid }; }
+      });
+      m = best && { kind, ...best };
+      setMark(m);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setDrag(null); setMark(null);
+      if (moved && m) change((d) => (kind === 'col' ? { ...d, cols: place(d.cols, id, m.id, m.after) } : { ...d, rows: place(d.rows, id, m.id, m.after) }));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+
+  const cc = (c) => (drag?.kind === 'col' && drag.id === c.id ? ' dim' : '') + (mark?.kind === 'col' && mark.id === c.id ? (mark.after ? ' mk-cr' : ' mk-cl') : '');
+  const rc = (r) => (drag?.kind === 'row' && drag.id === r.id ? ' dim' : '') + (mark?.kind === 'row' && mark.id === r.id ? (mark.after ? ' mk-rb' : ' mk-rt') : '');
 
   const cell = (r, c) => {
     const v = r.cells[c.id];
@@ -828,73 +847,132 @@ function TableView({ node, onSave, onReload, main }) {
         </select>
       );
     }
-    return <input className="cell" type={c.type === 'text' ? 'text' : c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
+    return <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
   };
 
   return (
-    <>
-      {main && stat && createPortal(<span className="stat">행 {rows.length} · 열 {cols.length} · {STATUS[status] || ''}</span>, stat)}
-      {status === 'conflict' && (
-        <div className="banner">
-          다른 기기에서 먼저 수정했어요. 지금 화면 내용을 따로 적어 둔 뒤 최신 내용을 불러오세요.
-          <button onClick={onReload}>최신 내용 불러오기</button>
-        </div>
-      )}
-      <div className="tbl-wrap">
-        <table className="tbl">
-          <thead>
-            <tr>
-              <th className="rn" />
-              {cols.map((c) => (
-                <th key={c.id}>
-                  <div className="th">
-                    <input className="cn" value={c.name} aria-label="열 이름" onChange={(e) => setCol(c.id, { name: e.target.value })} />
-                    <button className="mini" aria-label="열 메뉴" onClick={toggle('c' + c.id)}>⋯</button>
-                  </div>
-                  {menu === 'c' + c.id && (
-                    <div className="tmenu" onClick={(e) => e.stopPropagation()}>
-                      <label>종류
-                        <select value={c.type} onChange={(e) => setType(c.id, e.target.value)}>
-                          {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                        </select>
+    <div ref={wrap}>
+      <table className="tbl">
+        <thead>
+          <tr>
+            <th className="rn">
+              {del && <button className="mini" aria-label="표 삭제" onClick={() => window.confirm('표 전체를 지울까요?') && del()}>✕</button>}
+              <button className="ins ins-r" aria-label="맨 앞에 열 추가" onClick={() => insCol(null)}>＋</button>
+              <button className="ins ins-b" aria-label="맨 위에 줄 추가" onClick={() => insRow(null)}>＋</button>
+            </th>
+            {cols.map((c) => (
+              <th key={c.id} data-col={c.id} className={cc(c)}>
+                <button className="grip h" aria-label="열 이동" onPointerDown={(e) => startDrag(e, 'col', c.id)} />
+                <div className="th">
+                  <input className="cn" value={c.name} aria-label="열 이름" onChange={(e) => setCol(c.id, { name: e.target.value })} />
+                  <button className="mini" aria-label="열 메뉴" onClick={toggle('c' + c.id)}>⋯</button>
+                </div>
+                {menu === 'c' + c.id && (
+                  <div className="tmenu" onClick={(e) => e.stopPropagation()}>
+                    <label>종류
+                      <select value={c.type} onChange={(e) => setType(c.id, e.target.value)}>
+                        {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                      </select>
+                    </label>
+                    {c.type === 'select' && (
+                      <label>선택 항목 (쉼표로 구분)
+                        <input defaultValue={(c.options || []).join(', ')} onBlur={(e) => setCol(c.id, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
                       </label>
-                      {c.type === 'select' && (
-                        <label>선택 항목 (쉼표로 구분)
-                          <input defaultValue={(c.options || []).join(', ')} onBlur={(e) => setCol(c.id, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
-                        </label>
-                      )}
-                      <button onClick={() => change((d) => ({ ...d, cols: swap(d.cols, c.id, -1) }))}>◀ 왼쪽으로</button>
-                      <button onClick={() => change((d) => ({ ...d, cols: swap(d.cols, c.id, 1) }))}>오른쪽으로 ▶</button>
-                      <button onClick={() => { setMenu(null); delCol(c.id); }}>열 삭제</button>
-                    </div>
-                  )}
-                </th>
-              ))}
-              <th className="add"><button className="mini" aria-label="열 추가" onClick={addCol}>＋</button></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={r.id}>
-                <td className="rn">
-                  <span>{i + 1}</span>
-                  <button className="mini" aria-label="줄 메뉴" onClick={toggle('r' + r.id)}>⋯</button>
-                  {menu === 'r' + r.id && (
-                    <div className="tmenu left" onClick={(e) => e.stopPropagation()}>
-                      <button onClick={() => change((d) => ({ ...d, rows: swap(d.rows, r.id, -1) }))}>▲ 위로</button>
-                      <button onClick={() => change((d) => ({ ...d, rows: swap(d.rows, r.id, 1) }))}>▼ 아래로</button>
-                      <button onClick={() => { setMenu(null); delRow(r); }}>줄 삭제</button>
-                    </div>
-                  )}
-                </td>
-                {cols.map((c) => <td key={c.id}>{cell(r, c)}</td>)}
-                <td className="add" />
-              </tr>
+                    )}
+                    <button onClick={() => { setMenu(null); delCol(c.id); }}>열 삭제</button>
+                  </div>
+                )}
+                <button className="ins ins-r" aria-label="오른쪽에 열 추가" onClick={() => insCol(c.id)}>＋</button>
+              </th>
             ))}
-          </tbody>
-        </table>
-        <button className="addrow" onClick={addRow}>+ 줄 추가</button>
-      </div>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} data-row={r.id} className={rc(r)}>
+              <td className="rn">
+                <div className="rnin">
+                  <button className="grip v" aria-label="줄 이동" onPointerDown={(e) => startDrag(e, 'row', r.id)} />
+                  <button className="mini" aria-label="줄 메뉴" onClick={toggle('r' + r.id)}>⋯</button>
+                </div>
+                {menu === 'r' + r.id && (
+                  <div className="tmenu left" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={() => { setMenu(null); delRow(r); }}>줄 삭제</button>
+                  </div>
+                )}
+                <button className="ins ins-b" aria-label="아래에 줄 추가" onClick={() => insRow(r.id)}>＋</button>
+              </td>
+              {cols.map((c) => <td key={c.id} className={cc(c)}>{cell(r, c)}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <button className="addrow" aria-label="줄 추가" onClick={() => insRow(rows[rows.length - 1]?.id ?? null)}>＋</button>
+    </div>
+  );
+}
+
+function TableNode({ node, updateAttributes, deleteNode }) {
+  const [d, setD] = useState(node.attrs.data || newTable());
+  const cur = useRef(d);
+  const sent = useRef(node.attrs.data);
+  useEffect(() => {
+    if (node.attrs.data && node.attrs.data !== sent.current) { sent.current = cur.current = node.attrs.data; setD(node.attrs.data); }
+  }, [node.attrs.data]);
+  const change = (fn) => { const n = fn(cur.current); cur.current = sent.current = n; setD(n); updateAttributes({ data: n }); };
+  return (
+    <NodeViewWrapper className="tbl-node" contentEditable={false}>
+      <div className="tbl-wrap"><TableGrid data={d} change={change} del={deleteNode} /></div>
+    </NodeViewWrapper>
+  );
+}
+
+const DataTable = TNode.create({
+  name: 'dataTable',
+  group: 'block',
+  atom: true,
+  addAttributes() { return { data: { default: null } }; },
+  parseHTML() { return [{ tag: 'div[data-table]' }]; },
+  renderHTML() { return ['div', { 'data-table': '' }]; },
+  renderText({ node }) { return node.attrs.data ? tableText(node.attrs.data) : ''; },
+  addNodeView() { return ReactNodeViewRenderer(TableNode); },
+});
+
+function TableView({ node, onSave, onReload, main }) {
+  const [data, setData] = useState(() => DRAFTS[node.id]?.json || node.content || newTable());
+  const [status, setStatus] = useState('saved');
+  const [stat, setStat] = useState(null);
+  const timer = useRef(null), pending = useRef(null), busy = useRef(false), dirty = useRef(false);
+  const flush = async () => {
+    if (busy.current || !pending.current) return;
+    busy.current = true;
+    const p = pending.current;
+    pending.current = null;
+    setStatus('saving');
+    const r = await onSave(node.id, p.json, p.text);
+    busy.current = false;
+    if (pending.current && r === 'saved') flush();
+    else setStatus(r);
+  };
+  useEffect(() => { if (main) setStat(document.getElementById('stat-slot')); }, []);
+  useEffect(() => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    pending.current = { json: data, text: tableText(data) };
+    DRAFTS[node.id] = pending.current;
+    setStatus('dirty');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 800);
+  }, [data]);
+  useEffect(() => () => { clearTimeout(timer.current); flush(); }, []);
+  const change = (fn) => { dirty.current = true; setData(fn); };
+  return (
+    <>
+      {main && stat && createPortal(<span className="stat">행 {(data.rows || []).length} · 열 {(data.cols || []).length} · {STATUS[status] || ''}</span>, stat)}
+      {status === 'conflict' && (
+        <div className="banner">다른 기기에서 먼저 수정했어요. 최신 내용을 불러오세요. <button onClick={onReload}>최신 내용 불러오기</button></div>
+      )}
+      <div className="tbl-wrap"><TableGrid data={data} change={change} /></div>
     </>
   );
 }
