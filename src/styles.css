@@ -223,3 +223,23 @@ button:active { transform: scale(.97); }
     .app { padding-top: max(86px, calc(env(safe-area-inset-top, 0px) + 56px)); }
   }
 }
+
+.tbl-wrap { width: 100%; min-height: 340px; padding: 14px 24px 40px; overflow-x: auto; }
+.tbl { border-collapse: collapse; font-size: 14px; }
+.tbl th, .tbl td { border: 1px solid var(--line); padding: 0; position: relative; vertical-align: middle; min-width: 130px; }
+.tbl th { background: var(--soft); text-align: left; }
+.tbl .rn { min-width: 48px; width: 48px; text-align: center; color: var(--muted); font-size: 12px; background: var(--side); font-weight: 400; }
+.tbl .add { min-width: 40px; width: 40px; text-align: center; background: var(--paper); }
+.th { display: flex; align-items: center; }
+.cn, .cell { width: 100%; border: 0; border-radius: 0; background: transparent; padding: 8px; font: inherit; color: var(--ink); }
+.cn { font-weight: 700; }
+.cell:focus, .cn:focus { outline: 2px solid var(--ink); outline-offset: -2px; }
+.chkc { display: grid; place-items: center; padding: 8px; }
+.chkc input { width: 18px; height: 18px; accent-color: #111; }
+.mini { border: 0; background: none; padding: 2px 6px; opacity: .5; }
+.mini:hover { opacity: 1; }
+.addrow { margin-top: 10px; font-size: 13px; }
+.tmenu { position: absolute; top: 100%; right: 0; z-index: 20; background: #fff; border: 1px solid var(--ink); padding: 8px; display: grid; gap: 6px; min-width: 200px; text-align: left; font-size: 13px; font-weight: 400; animation: popIn .16s var(--ease); }
+.tmenu.left { left: 0; right: auto; min-width: 120px; }
+.tmenu label { display: grid; gap: 2px; color: var(--muted); font-size: 12px; }
+.tmenu input, .tmenu select, .tmenu button { font-size: 13px; padding: 5px 7px; text-align: left; }

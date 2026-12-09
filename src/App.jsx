@@ -15,9 +15,9 @@ const FONTS = [
 ];
 const SIZES = [12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 32];
 const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
-const KIND = { folder: '폴더', doc: '글', ref: '자료' };
-const MARK = { folder: '▸', doc: '¶', ref: '◇' };
-const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '작성 중…', error: '저장 실패 · 네트워크를 확인하세요' };
+const KIND = { folder: '폴더', doc: '글', ref: '자료', table: '표' };
+const MARK = { folder: '▸', doc: '¶', ref: '◇', table: '▦' };
+const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
 const DEF = { font: 'Noto Serif KR', size: 17, line: 190, para: 30 };
 const DRAFTS = {};
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
@@ -73,7 +73,7 @@ function download(name, data, type) {
 }
 
 async function buildDocx(items, font, line, para) {
-  const { Document, Packer, Paragraph, TextRun, HeadingLevel } = await import('docx');
+  const { Document, Packer, Paragraph, TextRun, HeadingLevel, Table, TableRow, TableCell, WidthType } = await import('docx');
   const H = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4];
   const runs = (c = []) => c.map((t) => {
     if (t.type === 'hardBreak') return new TextRun({ break: 1 });
@@ -88,9 +88,17 @@ async function buildDocx(items, font, line, para) {
     if (b.type === 'horizontalRule') return [new Paragraph({ text: '* * *', alignment: 'center' })];
     return [];
   });
+  const cellText = (c, v) => (c.type === 'check' ? (v === true ? '✓' : '') : String(v ?? ''));
+  const tableOf = (d) => new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({ children: d.cols.map((c) => new TableCell({ children: [new Paragraph({ children: [new TextRun({ text: c.name, bold: true })] })] })) }),
+      ...d.rows.map((r) => new TableRow({ children: d.cols.map((c) => new TableCell({ children: [new Paragraph({ text: cellText(c, r.cells[c.id]) })] })) })),
+    ],
+  });
   const children = items.flatMap((n) => [
     new Paragraph({ heading: n.kind === 'folder' ? H[0] : H[1], text: n.title }),
-    ...(n.kind === 'doc' ? blocks(n.content?.content) : []),
+    ...(n.kind === 'doc' ? blocks(n.content?.content) : n.kind === 'table' && n.content?.cols?.length ? [tableOf(n.content)] : []),
   ]);
   const doc = new Document({
     styles: { default: { document: { run: { font, size: 22 }, paragraph: { spacing: { line, after: para } } } } },
@@ -197,7 +205,7 @@ function Workspace({ user }) {
     const parent = sel ? (sel.kind === 'folder' ? sel.id : sel.parent_id) : null;
     const position = nodes.filter((n) => n.parent_id === parent).length;
     const { data, error } = await supabase.from('nodes')
-      .insert({ kind, parent_id: parent, position, title: '새 ' + KIND[kind] }).select().single();
+      .insert({ kind, parent_id: parent, position, title: '새 ' + KIND[kind], content: kind === 'table' ? newTable() : null }).select().single();
     if (error) return fail(error);
     versions.current[data.id] = data.version;
     setNodes((ns) => [...ns, data]);
@@ -288,14 +296,14 @@ function Workspace({ user }) {
   }
 
   const folderOf = sel ? (sel.kind === 'folder' ? sel : nodes.find((n) => n.id === sel.parent_id)) : null;
-  const avail = { doc: sel?.kind === 'doc', folder: !!folderOf, all: true };
+  const avail = { doc: sel?.kind === 'doc' || sel?.kind === 'table', folder: !!folderOf, all: true };
   const eff = scope && avail[scope] ? scope : avail.doc ? 'doc' : avail.folder ? 'folder' : 'all';
   const scopeNode = eff === 'doc' ? sel : eff === 'folder' ? folderOf : null;
   const scopeName = scopeNode ? scopeNode.title : '전체 원고';
   const stamp = new Date().toISOString().slice(0, 10);
   const flatten = () => {
     const out = [];
-    const walk = (n) => { if (n.kind === 'ref') return; out.push(n); (kids[n.id] || []).forEach(walk); };
+    const walk = (n) => { if (n.kind === 'ref' || (n.kind === 'table' && n !== scopeNode)) return; out.push(n); (kids[n.id] || []).forEach(walk); };
     if (scopeNode) walk(scopeNode); else (kids.root || []).forEach(walk);
     return out;
   };
@@ -357,7 +365,7 @@ function Workspace({ user }) {
   const hits = term ? nodes.filter((n) => n.kind !== 'folder' && (n.title.toLowerCase().includes(term) || n.body_text.toLowerCase().includes(term))) : [];
   const fam = FONTS.find((f) => f[0] === prefs.font) || FONTS[0];
   const style = { '--write': `'${fam[0]}', ${fam[2] === 'sans' ? 'sans-serif' : 'serif'}`, '--size': prefs.size + 'px', '--lh': prefs.line / 100, '--pg': prefs.para / 100 + 'em' };
-  const showType = (sel && sel.kind !== 'folder') || (pinned && pinned.id !== selId);
+  const showType = (sel && sel.kind !== 'folder' && sel.kind !== 'table') || (pinned && pinned.id !== selId);
   const boardList = !sel ? kids.root || [] : sel.kind === 'folder' ? kids[sel.id] || [] : null;
 
   return (
@@ -372,6 +380,7 @@ function Workspace({ user }) {
             <button onClick={() => addNode('doc')}>+ 글</button>
             <button onClick={() => addNode('folder')}>+ 폴더</button>
             <button onClick={() => addNode('ref')}>+ 자료</button>
+            <button onClick={() => addNode('table')}>+ 표</button>
           </div>
           <input className="search" placeholder="제목·본문 검색" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
@@ -427,7 +436,7 @@ function Workspace({ user }) {
 
         <div className="work">
           <section className="pane">
-            <div className={'fade' + (boardList ? ' wide' : '')} key={selId ?? 'root'}>
+            <div className={'fade' + (boardList || sel?.kind === 'table' ? ' wide' : '')} key={selId ?? 'root'}>
             {sel && (
               <div className="crumbs">
                 <span className="trail"><button onClick={() => setSelId(null)}>전체</button>
@@ -457,6 +466,7 @@ function Workspace({ user }) {
                     <button onClick={() => addNode('doc')}>+ 글</button>
                     <button onClick={() => addNode('folder')}>+ 폴더</button>
                     <button onClick={() => addNode('ref')}>+ 자료</button>
+                    <button onClick={() => addNode('table')}>+ 표</button>
                   </span>
                 </div>
                 {boardList.length ? (
@@ -464,15 +474,17 @@ function Workspace({ user }) {
                     onDropTree={(id, tid) => { dragId.current = id; dropTree(nodes.find((x) => x.id === tid)); }} />
                 ) : null}
               </>
-            ) : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load} main
+            ) : sel.kind === 'table' ? <TableView key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load} main /> : <Editor key={sel.id + '-' + epoch} node={sel} onSave={saveDoc} onReload={load} main
               extra={sel.kind === 'ref' && <Files node={sel} user={user} patch={patch} setErr={setErr} />} />}
             </div>
           </section>
           {pinned && pinned.id !== selId && (
             <section className="pane pin">
               <div className="pin-head"><b>{MARK[pinned.kind]} {pinned.title}</b><button onClick={() => setPinId(null)}>닫기</button></div>
-              <Editor key={'pin-' + pinned.id + '-' + epoch} node={pinned} onSave={saveDoc} onReload={load}
+              {pinned.kind === 'table' ? <TableView key={'pin-' + pinned.id + '-' + epoch} node={pinned} onSave={saveDoc} onReload={load} /> : (
+                <Editor key={'pin-' + pinned.id + '-' + epoch} node={pinned} onSave={saveDoc} onReload={load}
                 extra={pinned.kind === 'ref' && <Files node={pinned} user={user} patch={patch} setErr={setErr} />} />
+              )}
             </section>
           )}
         </div>
@@ -722,5 +734,167 @@ function Pick({ icon, label, value, options, fmt, onPick }) {
         </div>
       )}
     </span>
+  );
+}
+
+const uid = () => Math.random().toString(36).slice(2, 9);
+const TYPES = [['text', '글자'], ['number', '숫자'], ['check', '체크박스'], ['select', '선택'], ['date', '날짜']];
+const newTable = () => ({
+  cols: [{ id: uid(), name: '이름', type: 'text' }, { id: uid(), name: '내용', type: 'text' }],
+  rows: [{ id: uid(), cells: {} }, { id: uid(), cells: {} }, { id: uid(), cells: {} }],
+});
+const swap = (list, id, dir) => {
+  const i = list.findIndex((x) => x.id === id), j = i + dir;
+  if (j < 0 || j >= list.length) return list;
+  const a = [...list];
+  [a[i], a[j]] = [a[j], a[i]];
+  return a;
+};
+const coerce = (v, type) => {
+  if (type === 'check') return v === true;
+  if (type === 'number') return typeof v === 'string' && v !== '' && !isNaN(v) ? v : '';
+  if (type === 'date') return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+  return typeof v === 'boolean' || v == null ? '' : String(v);
+};
+const tableText = (d) =>
+  d.cols.map((c) => c.name).join('\t') + '\n' +
+  d.rows.map((r) => d.cols.map((c) => (r.cells[c.id] === true ? '✓' : r.cells[c.id] ?? '')).join('\t')).join('\n');
+
+function TableView({ node, onSave, onReload, main }) {
+  const [data, setData] = useState(() => DRAFTS[node.id]?.json || node.content || newTable());
+  const [status, setStatus] = useState('saved');
+  const [menu, setMenu] = useState(null);
+  const [stat, setStat] = useState(null);
+  const timer = useRef(null), pending = useRef(null), busy = useRef(false), dirty = useRef(false);
+  const { cols = [], rows = [] } = data;
+
+  const flush = async () => {
+    if (busy.current || !pending.current) return;
+    busy.current = true;
+    const p = pending.current;
+    pending.current = null;
+    setStatus('saving');
+    const r = await onSave(node.id, p.json, p.text);
+    busy.current = false;
+    if (pending.current && r === 'saved') flush();
+    else setStatus(r);
+  };
+  useEffect(() => { if (main) setStat(document.getElementById('stat-slot')); }, []);
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [menu]);
+  useEffect(() => {
+    if (!dirty.current) return;
+    dirty.current = false;
+    pending.current = { json: data, text: tableText({ cols, rows }) };
+    DRAFTS[node.id] = pending.current;
+    setStatus('dirty');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(flush, 800);
+  }, [data]);
+  useEffect(() => () => { clearTimeout(timer.current); flush(); }, []);
+
+  const change = (fn) => { dirty.current = true; setData(fn); };
+  const setCol = (id, patch) => change((d) => ({ ...d, cols: d.cols.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+  const setType = (id, type) => change((d) => ({
+    ...d,
+    cols: d.cols.map((c) => (c.id === id ? { ...c, type } : c)),
+    rows: d.rows.map((r) => ({ ...r, cells: { ...r.cells, [id]: coerce(r.cells[id], type) } })),
+  }));
+  const setCell = (rid, cid, v) => change((d) => ({ ...d, rows: d.rows.map((r) => (r.id === rid ? { ...r, cells: { ...r.cells, [cid]: v } } : r)) }));
+  const addCol = () => change((d) => ({ ...d, cols: [...d.cols, { id: uid(), name: '열 ' + (d.cols.length + 1), type: 'text' }] }));
+  const addRow = () => change((d) => ({ ...d, rows: [...d.rows, { id: uid(), cells: {} }] }));
+  const delCol = (id) => { if (window.confirm('이 열을 지울까요? 열의 내용도 함께 지워져요.')) change((d) => ({ ...d, cols: d.cols.filter((c) => c.id !== id) })); };
+  const delRow = (r) => {
+    const empty = Object.values(r.cells).every((v) => v === '' || v === false || v == null);
+    if (empty || window.confirm('이 줄을 지울까요?')) change((d) => ({ ...d, rows: d.rows.filter((x) => x.id !== r.id) }));
+  };
+  const toggle = (key) => (e) => { e.stopPropagation(); setMenu(menu === key ? null : key); };
+
+  const cell = (r, c) => {
+    const v = r.cells[c.id];
+    const on = (x) => setCell(r.id, c.id, x);
+    if (c.type === 'check') return <label className="chkc"><input type="checkbox" checked={v === true} onChange={(e) => on(e.target.checked)} /></label>;
+    if (c.type === 'select') {
+      const opts = c.options || [];
+      return (
+        <select className="cell" value={v ?? ''} onChange={(e) => on(e.target.value)}>
+          <option value="">—</option>
+          {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+          {v && !opts.includes(v) && <option value={v}>{v}</option>}
+        </select>
+      );
+    }
+    return <input className="cell" type={c.type === 'text' ? 'text' : c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
+  };
+
+  return (
+    <>
+      {main && stat && createPortal(<span className="stat">행 {rows.length} · 열 {cols.length} · {STATUS[status] || ''}</span>, stat)}
+      {status === 'conflict' && (
+        <div className="banner">
+          다른 기기에서 먼저 수정했어요. 지금 화면 내용을 따로 적어 둔 뒤 최신 내용을 불러오세요.
+          <button onClick={onReload}>최신 내용 불러오기</button>
+        </div>
+      )}
+      <div className="tbl-wrap">
+        <table className="tbl">
+          <thead>
+            <tr>
+              <th className="rn" />
+              {cols.map((c) => (
+                <th key={c.id}>
+                  <div className="th">
+                    <input className="cn" value={c.name} aria-label="열 이름" onChange={(e) => setCol(c.id, { name: e.target.value })} />
+                    <button className="mini" aria-label="열 메뉴" onClick={toggle('c' + c.id)}>⋯</button>
+                  </div>
+                  {menu === 'c' + c.id && (
+                    <div className="tmenu" onClick={(e) => e.stopPropagation()}>
+                      <label>종류
+                        <select value={c.type} onChange={(e) => setType(c.id, e.target.value)}>
+                          {TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                        </select>
+                      </label>
+                      {c.type === 'select' && (
+                        <label>선택 항목 (쉼표로 구분)
+                          <input defaultValue={(c.options || []).join(', ')} onBlur={(e) => setCol(c.id, { options: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
+                        </label>
+                      )}
+                      <button onClick={() => change((d) => ({ ...d, cols: swap(d.cols, c.id, -1) }))}>◀ 왼쪽으로</button>
+                      <button onClick={() => change((d) => ({ ...d, cols: swap(d.cols, c.id, 1) }))}>오른쪽으로 ▶</button>
+                      <button onClick={() => { setMenu(null); delCol(c.id); }}>열 삭제</button>
+                    </div>
+                  )}
+                </th>
+              ))}
+              <th className="add"><button className="mini" aria-label="열 추가" onClick={addCol}>＋</button></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={r.id}>
+                <td className="rn">
+                  <span>{i + 1}</span>
+                  <button className="mini" aria-label="줄 메뉴" onClick={toggle('r' + r.id)}>⋯</button>
+                  {menu === 'r' + r.id && (
+                    <div className="tmenu left" onClick={(e) => e.stopPropagation()}>
+                      <button onClick={() => change((d) => ({ ...d, rows: swap(d.rows, r.id, -1) }))}>▲ 위로</button>
+                      <button onClick={() => change((d) => ({ ...d, rows: swap(d.rows, r.id, 1) }))}>▼ 아래로</button>
+                      <button onClick={() => { setMenu(null); delRow(r); }}>줄 삭제</button>
+                    </div>
+                  )}
+                </td>
+                {cols.map((c) => <td key={c.id}>{cell(r, c)}</td>)}
+                <td className="add" />
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button className="addrow" onClick={addRow}>+ 줄 추가</button>
+      </div>
+    </>
   );
 }
