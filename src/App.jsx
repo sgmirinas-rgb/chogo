@@ -18,7 +18,7 @@ const SIZES = [12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 32];
 const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
 const KIND = { folder: '폴더', doc: '글', ref: '자료', table: '표' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇', table: '▦' };
-const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
+const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '작성 중…', error: '저장 실패 · 네트워크를 확인하세요' };
 const DEF = { font: 'Noto Serif KR', size: 17, line: 190, para: 30 };
 const DRAFTS = {};
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
