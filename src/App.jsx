@@ -19,6 +19,7 @@ const KIND = { folder: '폴더', doc: '글', ref: '자료' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇' };
 const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '수정 중…', error: '저장 실패 · 네트워크를 확인하세요' };
 const DEF = { font: 'Noto Serif KR', size: 17, line: 190, para: 30 };
+const DRAFTS = {};
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
 const loadPrefs = () => { try { return { ...DEF, ...JSON.parse(localStorage.getItem('psg-prefs')) }; } catch { return DEF; } };
 
@@ -119,6 +120,7 @@ function Workspace({ user }) {
   const first = useRef(true);
   const nodesRef = useRef([]);
   nodesRef.current = nodes;
+  const chain = useRef({});
 
   const setPref = (k, v) => setPrefs((p) => {
     const n = { ...p, [k]: v };
@@ -135,6 +137,7 @@ function Workspace({ user }) {
     const { data, error } = await supabase.from('nodes').select('*').order('created_at');
     if (error) return setErr(error.message);
     data.forEach((n) => (versions.current[n.id] = n.version));
+    Object.keys(DRAFTS).forEach((k) => delete DRAFTS[k]);
     setNodes(data);
     setEpoch((e) => e + 1);
     if (initial === true) {
@@ -265,16 +268,23 @@ function Workspace({ user }) {
     setOrder(a);
   };
 
-  async function saveDoc(id, content, body_text) {
-    const v = versions.current[id];
-    const { data, error } = await supabase.from('nodes')
-      .update({ content, body_text, version: v + 1, updated_at: new Date().toISOString() })
-      .eq('id', id).eq('version', v).select('version');
-    if (error) return 'error';
-    if (!data.length) return 'conflict';
-    versions.current[id] = data[0].version;
-    setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, body_text } : n)));
-    return 'saved';
+  function saveDoc(id, content, body_text) {
+    const run = async () => {
+      try {
+        const v = versions.current[id];
+        const { data, error } = await supabase.from('nodes')
+          .update({ content, body_text, version: v + 1, updated_at: new Date().toISOString() })
+          .eq('id', id).eq('version', v).select('version');
+        if (error) return 'error';
+        if (!data.length) return 'conflict';
+        versions.current[id] = data[0].version;
+        setNodes((ns) => ns.map((n) => (n.id === id ? { ...n, content, body_text, version: data[0].version } : n)));
+        return 'saved';
+      } catch { return 'error'; }
+    };
+    const p = (chain.current[id] || Promise.resolve()).then(run);
+    chain.current[id] = p.catch(() => {});
+    return p;
   }
 
   const folderOf = sel ? (sel.kind === 'folder' ? sel : nodes.find((n) => n.id === sel.parent_id)) : null;
@@ -473,7 +483,7 @@ function Workspace({ user }) {
 
 function Editor({ node, onSave, onReload, extra, main }) {
   const [status, setStatus] = useState('saved');
-  const [cnt, setCnt] = useState(countOf(node.body_text));
+  const [cnt, setCnt] = useState(countOf(DRAFTS[node.id]?.text ?? node.body_text));
   const timer = useRef(null);
   const pending = useRef(null);
   const busy = useRef(false);
@@ -492,11 +502,12 @@ function Editor({ node, onSave, onReload, extra, main }) {
 
   const editor = useEditor({
     extensions: [StarterKit],
-    content: node.content || '',
+    content: DRAFTS[node.id]?.json || node.content || '',
     onUpdate: ({ editor }) => {
       const text = editor.getText({ blockSeparator: '\n\n' });
       setCnt(countOf(text));
       pending.current = { json: editor.getJSON(), text };
+      DRAFTS[node.id] = pending.current;
       setStatus('dirty');
       clearTimeout(timer.current);
       timer.current = setTimeout(flush, 800);
