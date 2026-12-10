@@ -778,6 +778,52 @@ function TableGrid({ data, change, del }) {
   const [drag, setDrag] = useState(null);
   const [mark, setMark] = useState(null);
   const wrap = useRef(null);
+  const [tw, setTw] = useState(0);
+  const [live, setLive] = useState(null);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setTw(Math.round(el.getBoundingClientRect().width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const RN_W = 46, MIN_W = 60;
+  const colPx = (() => {
+    const avail = tw - RN_W;
+    if (!cols.length || avail < cols.length * MIN_W) return null;
+    const known = cols.filter((c) => c.w > 0);
+    const avg = known.length ? known.reduce((a, c) => a + c.w, 0) / known.length : 1;
+    const ws = cols.map((c) => (c.w > 0 ? c.w : avg));
+    const sum = ws.reduce((a, x) => a + x, 0);
+    return ws.map((x) => (x / sum) * avail);
+  })();
+  const shown = colPx && live && live.length === colPx.length ? live : colPx;
+
+  function startResize(e, i) {
+    if (e.button > 0 || !colPx) return;
+    e.preventDefault(); e.stopPropagation();
+    const sx = e.clientX, base = colPx.slice(), ids = cols.map((c) => c.id);
+    const total = base[i] + base[i + 1];
+    let cur = null;
+    const move = (ev) => {
+      const a = Math.min(Math.max(base[i] + ev.clientX - sx, MIN_W), total - MIN_W);
+      cur = base.slice(); cur[i] = a; cur[i + 1] = total - a;
+      setLive(cur);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      setLive(null);
+      if (cur) {
+        const sum = cur.reduce((a, x) => a + x, 0);
+        change((d) => ({ ...d, cols: d.cols.map((c) => { const k = ids.indexOf(c.id); return k < 0 ? c : { ...c, w: cur[k] / sum }; }) }));
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
   useEffect(() => {
     if (!menu) return;
     const close = () => setMenu(null);
@@ -863,7 +909,13 @@ function TableGrid({ data, change, del }) {
 
   return (
     <div ref={wrap}>
-      <table className="tbl">
+      <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: '100%' } : undefined}>
+        {shown && (
+          <colgroup>
+            <col style={{ width: RN_W }} />
+            {cols.map((c, i) => <col key={c.id} style={{ width: shown[i] }} />)}
+          </colgroup>
+        )}
         <thead>
           <tr>
             <th className="rn">
@@ -871,7 +923,7 @@ function TableGrid({ data, change, del }) {
               <button className="ins ins-r" aria-label="맨 앞에 열 추가" onClick={() => insCol(null)}>＋</button>
               <button className="ins ins-b" aria-label="맨 위에 줄 추가" onClick={() => insRow(null)}>＋</button>
             </th>
-            {cols.map((c) => (
+            {cols.map((c, i) => (
               <th key={c.id} data-col={c.id} className={cc(c)}>
                 <div className="th">
                   <input className="cn" value={c.name} aria-label="열 이름" onChange={(e) => setCol(c.id, { name: e.target.value })} />
@@ -893,6 +945,7 @@ function TableGrid({ data, change, del }) {
                   </div>
                 )}
                 <button className="ins ins-r" aria-label="오른쪽에 열 추가" onClick={() => insCol(c.id)}>＋</button>
+                {colPx && i < cols.length - 1 && <span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
               </th>
             ))}
           </tr>
@@ -912,7 +965,12 @@ function TableGrid({ data, change, del }) {
                 )}
                 <button className="ins ins-b" aria-label="아래에 줄 추가" onClick={() => insRow(r.id)}>＋</button>
               </td>
-              {cols.map((c) => <td key={c.id} className={cc(c)}>{cell(r, c)}</td>)}
+              {cols.map((c, i) => (
+                <td key={c.id} className={cc(c)}>
+                  {cell(r, c)}
+                  {colPx && i < cols.length - 1 && <span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>

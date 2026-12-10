@@ -228,7 +228,7 @@ button:active { transform: scale(.97); }
 .tbl-wrap { width: 100%; min-height: 340px; padding: 14px 24px 40px; overflow-x: auto; }
 .tbl { border-collapse: collapse; font-size: 14px; }
 .tbl th, .tbl td { border: 1px solid var(--line); padding: 0; position: relative; vertical-align: middle; min-width: 130px; }
-.tbl th { background: var(--soft); text-align: left; }
+.tbl th { background: var(--paper); text-align: left; }
 .tbl .rn { min-width: 48px; width: 48px; text-align: center; color: var(--muted); font-size: 12px; background: var(--side); font-weight: 400; }
 .tbl .add { min-width: 40px; width: 40px; text-align: center; background: var(--paper); }
 .th { display: flex; align-items: center; }
@@ -273,7 +273,7 @@ tr.mk-rt td { box-shadow: inset 0 3px 0 var(--ink); }
 tr.mk-rb td { box-shadow: inset 0 -3px 0 var(--ink); }
 
 .tbl .tcol { min-width: 200px; background: var(--paper); }
-.tbl th.tcol { background: var(--soft); text-align: left; }
+.tbl th.tcol { background: var(--paper); text-align: left; }
 .tbl-node .tbl .tcol { width: 34%; min-width: 0; }
 .tname { padding: 8px; font-weight: 700; }
 .tt { font-weight: 600; }
@@ -286,3 +286,12 @@ tr:hover .open, .open:focus-visible { opacity: 1; }
 .dbtitle { flex: 1; min-width: 0; border: 0; background: none; font-weight: 700; font-size: 16px; padding: 4px 2px; }
 .dbbar .btns button { flex: none; padding: 3px 8px; font-size: 12px; }
 .board-bar .btns button.on { background: var(--ink); color: #fff; }
+
+/* 표: 열 너비 조절 */
+.tbl.fx th, .tbl.fx td { min-width: 0; }
+.cn, .cell { min-width: 0; }
+.th .mini { flex: none; }
+.rsz { position: absolute; top: 0; right: -5px; width: 10px; height: 100%; cursor: col-resize; touch-action: none; z-index: 2; }
+.rsz::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: 0; }
+.rsz:hover::after, .rsz:active::after { opacity: .6; }
+@media (hover: none) { .rsz { width: 22px; right: -11px; } .rsz::after { left: 10px; } }
