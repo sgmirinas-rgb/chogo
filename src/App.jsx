@@ -18,7 +18,7 @@ const SIZES = [12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 26, 28, 32];
 const LINES = [130, 150, 160, 170, 180, 190, 200, 220, 250];
 const KIND = { folder: '폴더', doc: '글', ref: '자료', table: '표' };
 const MARK = { folder: '▸', doc: '¶', ref: '◇', table: '▦' };
-const STATUS = { saved: '저장됨', saving: '작성 중…', dirty: '작성 중…', error: '저장 실패 · 네트워크를 확인하세요' };
+const STATUS = { saved: '저장됨', saving: '저장 중…', dirty: '작성 중…', error: '저장 실패 · 네트워크를 확인하세요' };
 const DEF = { font: 'Noto Serif KR', size: 17, line: 190, para: 30 };
 const DRAFTS = {};
 const countOf = (t) => [t.replace(/\n/g, '').length, t.replace(/\s/g, '').length];
@@ -244,6 +244,38 @@ function Workspace({ user }) {
     setSelId((cur) => (ids.has(cur) ? null : cur));
   }
 
+  async function copyNode(n, parent, position, title) {
+    const { data, error } = await supabase.from('nodes')
+      .insert({ kind: n.kind, parent_id: parent, position, title, content: n.content ?? null, body_text: n.body_text ?? null, synopsis: n.synopsis ?? null }).select().single();
+    if (error) { fail(error); return null; }
+    versions.current[data.id] = data.version;
+    let made = data;
+    const fl = [];
+    for (const f of n.files || []) {
+      const path = `${data.user_id}/${data.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const r = await supabase.storage.from('refs').copy(f.path, path);
+      if (r.error) { setErr(`${f.name}: 파일을 복제하지 못했어요.`); continue; }
+      fl.push({ ...f, path });
+    }
+    if (fl.length) {
+      const u = await supabase.from('nodes').update({ files: fl }).eq('id', data.id);
+      if (!u.error) made = { ...data, files: fl };
+    }
+    setNodes((ns) => [...ns, made]);
+    const ch = kids[n.id] || [];
+    for (let i = 0; i < ch.length; i++) await copyNode(ch[i], data.id, i, ch[i].title);
+    return made;
+  }
+  async function duplicate(n) {
+    const pid = n.parent_id ?? null;
+    const sibs = [...(kids[pid ?? 'root'] || [])];
+    const copy = await copyNode(n, pid, sibs.length, n.title + ' (복사)');
+    if (!copy) return;
+    const at = sibs.findIndex((x) => x.id === n.id);
+    sibs.splice(at + 1, 0, copy);
+    setOrder(sibs);
+  }
+
   async function moveTo(node, parent, beforeId) {
     const pid = parent || null;
     const sibs = (kids[pid ?? 'root'] || []).filter((n) => n.id !== node.id);
@@ -359,6 +391,7 @@ function Workspace({ user }) {
         {menuId === n.id && (
           <div className="ctx" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => { setMenuId(null); const t = window.prompt('새 이름', n.title); if (t && t.trim()) patch(n.id, { title: t.trim() }); }}>이름 바꾸기</button>
+            <button onClick={() => { setMenuId(null); duplicate(n); }}>복제</button>
             <select value="" onChange={(e) => { setMenuId(null); moveTo(n, e.target.value === '__root' ? null : e.target.value); }}>
               <option value="" disabled>폴더로 이동…</option>
               <option value="__root">최상위</option>
@@ -887,6 +920,33 @@ function TableGrid({ data, change, del }) {
     window.addEventListener('pointercancel', end);
   }
 
+  function onNav(e) {
+    const k = e.key;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (!t.matches || !t.matches('input.cn, input.cell, select.cell, .chkc input') || t.closest('.tmenu')) return;
+    const td = t.closest('td, th');
+    if (!td) return;
+    const horiz = k === 'ArrowLeft' || k === 'ArrowRight';
+    if (t.type === 'date') return;
+    if (t.type === 'number' && horiz) return;
+    if (t.type === 'text' && horiz) {
+      const a = t.selectionStart, b = t.selectionEnd, n = t.value.length;
+      if (k === 'ArrowLeft' ? !(a === 0 && b === 0) : !(a === n && b === n)) return;
+    }
+    const trs = [...wrap.current.querySelectorAll('tr')];
+    const cellsOf = (tr) => [...tr.children].filter((x) => !x.classList.contains('rn'));
+    const ri = trs.indexOf(td.parentElement);
+    const ci = cellsOf(trs[ri]).indexOf(td);
+    const row = trs[ri + (k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0)];
+    const cell = row && cellsOf(row)[ci + (k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0)];
+    const el = cell && cell.querySelector('input.cn, input.cell, select.cell, .chkc input');
+    if (!el) return;
+    e.preventDefault();
+    el.focus();
+    if (el.type === 'text') { const p = k === 'ArrowRight' ? 0 : el.value.length; try { el.setSelectionRange(p, p); } catch (x) { /* 무시 */ } }
+  }
+
   const cc = (c) => (drag?.kind === 'col' && drag.id === c.id ? ' dim' : '') + (mark?.kind === 'col' && mark.id === c.id ? (mark.after ? ' mk-cr' : ' mk-cl') : '');
   const rc = (r) => (drag?.kind === 'row' && drag.id === r.id ? ' dim' : '') + (mark?.kind === 'row' && mark.id === r.id ? (mark.after ? ' mk-rb' : ' mk-rt') : '');
 
@@ -908,7 +968,7 @@ function TableGrid({ data, change, del }) {
   };
 
   return (
-    <div ref={wrap}>
+    <div ref={wrap} onKeyDown={onNav}>
       <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: '100%' } : undefined}>
         {shown && (
           <colgroup>

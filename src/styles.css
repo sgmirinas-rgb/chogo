@@ -228,7 +228,7 @@ button:active { transform: scale(.97); }
 .tbl-wrap { width: 100%; min-height: 340px; padding: 14px 24px 40px; overflow-x: auto; }
 .tbl { border-collapse: collapse; font-size: 14px; }
 .tbl th, .tbl td { border: 1px solid var(--line); padding: 0; position: relative; vertical-align: middle; min-width: 130px; }
-.tbl th { background: var(--paper); text-align: left; }
+.tbl th { background: var(--paper); text-align: center; }
 .tbl .rn { min-width: 48px; width: 48px; text-align: center; color: var(--muted); font-size: 12px; background: var(--side); font-weight: 400; }
 .tbl .add { min-width: 40px; width: 40px; text-align: center; background: var(--paper); }
 .th { display: flex; align-items: center; }
@@ -295,3 +295,5 @@ tr:hover .open, .open:focus-visible { opacity: 1; }
 .rsz::after { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: 0; }
 .rsz:hover::after, .rsz:active::after { opacity: .6; }
 @media (hover: none) { .rsz { width: 22px; right: -11px; } .rsz::after { left: 10px; } }
+
+.th .cn { text-align: center; }
