@@ -825,7 +825,7 @@ function AutoArea({ value, onChange, className, label, ro }) {
     return () => ro.disconnect();
   }, []);
   return (
-    <textarea ref={ref} rows={1} className={className} value={value} aria-label={label} readOnly={!!ro}
+    <textarea ref={ref} rows={1} className={className} value={value} aria-label={label}
       onChange={(e) => onChange(e.target.value.replace(/[\r\n]+/g, ' '))}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
@@ -971,11 +971,11 @@ function TableGrid({ data, change, del }) {
   }
   function focusEl(el) {
     el.focus();
+    if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox')) { try { el.select(); } catch (x) { /* 무시 */ } }
     try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) { /* 무시 */ }
   }
   function startEdit(td, el, all) {
     setEdit(td.dataset.k);
-    el.readOnly = false;
     try { if (all) el.select(); else { const n = el.value.length; el.setSelectionRange(n, n); } } catch (x) { /* 무시 */ }
   }
   function onNav(e) {
@@ -1033,9 +1033,13 @@ function TableGrid({ data, change, del }) {
   function onDown(e) {
     const td = e.target.closest && e.target.closest('td, th');
     if (!td || !td.dataset.k || e.target.closest('.tmenu, button, .rsz')) return;
-    if (e.target.matches('.cn, .cell, .chkc, .chkc input')) return;
     const el = td.querySelector('.cn, .cell, .chkc input');
-    if (el) { e.preventDefault(); el.focus(); }
+    if (!el) return;
+    const text = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && el.type !== 'checkbox');
+    if (text && !coarse && edit !== td.dataset.k) { e.preventDefault(); focusEl(el); return; }
+    if (e.target.matches('.cn, .cell, .chkc, .chkc input')) return;
+    e.preventDefault();
+    el.focus();
   }
   function onOut(e) {
     const td = e.target.closest && e.target.closest('td, th');
@@ -1062,7 +1066,7 @@ function TableGrid({ data, change, del }) {
     const ro = !coarse && edit !== r.id + ':' + c.id;
     if (c.type === 'text' || !c.type) return <AutoArea className="cell" value={v ?? ''} ro={ro} onChange={on} />;
     return (
-      <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} readOnly={ro}
+      <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''}
         onChange={(e) => on(e.target.value)}
         onKeyDown={(e) => { if (ro && !e.nativeEvent.isComposing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); on(''); } }} />
     );

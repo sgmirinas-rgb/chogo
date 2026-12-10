@@ -308,4 +308,8 @@ textarea.cn, textarea.cell { display: block; resize: none; overflow: hidden; lin
 .tbl td:focus-within, .tbl th:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; }
 .tbl td.ed:focus-within, .tbl th.ed:focus-within { outline-color: #2563eb; }
 .tbl .cell:focus, .tbl .cn:focus, .tbl .cell:focus-visible, .tbl .cn:focus-visible { outline: none; }
-.tbl [readonly] { caret-color: transparent; cursor: default; }
+.tbl [readonly] { cursor: default; }
+@media (pointer: fine) {
+  .tbl td:not(.ed) .cell, .tbl th:not(.ed) .cn { caret-color: transparent; cursor: default; }
+  .tbl td:not(.ed) .cell::selection, .tbl th:not(.ed) .cn::selection { background: transparent; }
+}
