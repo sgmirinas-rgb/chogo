@@ -260,10 +260,12 @@ button:active { transform: scale(.97); }
 .ins { position: absolute; z-index: 3; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 1px solid var(--ink); background: #fff; color: var(--ink); font-size: 11px; line-height: 1; display: grid; place-items: center; opacity: 0; }
 .ins-r { right: -9px; top: 50%; transform: translateY(-50%); }
 .ins-b { bottom: -9px; left: 50%; transform: translateX(-50%); }
-.tbl th:hover .ins-r, .tbl td:hover .ins-b, .tbl th.rn:hover .ins, .ins:focus-visible { opacity: 1; }
-@media (hover: none) { .ins { opacity: .45; } }
-.addrow { display: block; width: 100%; margin-top: 6px; padding: 1px 0; border: 1px dashed var(--line); background: transparent; color: var(--muted); font-size: 14px; opacity: .7; }
-.addrow:hover { opacity: 1; border-color: var(--ink); }
+.ins:hover, .ins:focus-visible { opacity: 1; }
+@media (hover: none) { .ins { opacity: .3; } .addrow { opacity: .5; } }
+.addrow { display: block; width: 100%; margin-top: 6px; padding: 1px 0; border: 1px dashed var(--line); background: transparent; color: var(--muted); font-size: 14px; opacity: 0; }
+.tbl-wrap:hover .addrow { opacity: .6; }
+.tbl-wrap .addrow:hover { opacity: 1; border-color: var(--ink); }
+.dbgone { border: 1px dashed var(--line); padding: 8px 12px; color: var(--muted); font-size: 13px; }
 .dim { opacity: .35; }
 .tbl th.mk-cl, .tbl td.mk-cl { box-shadow: inset 3px 0 0 var(--ink); }
 .tbl th.mk-cr, .tbl td.mk-cr { box-shadow: inset -3px 0 0 var(--ink); }
