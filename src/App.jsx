@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEditor, EditorContent, ReactNodeViewRenderer, NodeViewWrapper } from '@tiptap/react';
 import { Node as TNode } from '@tiptap/core';
@@ -805,6 +805,30 @@ const tableText = (d) =>
   (d.cols || []).map((c) => c.name).join('\t') + '\n' +
   (d.rows || []).map((r) => d.cols.map((c) => (r.cells[c.id] === true ? '✓' : r.cells[c.id] ?? '')).join('\t')).join('\n');
 
+function AutoArea({ value, onChange, className, label }) {
+  const ref = useRef(null);
+  const fit = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 'px';
+  };
+  useLayoutEffect(fit, [value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let w = el.offsetWidth;
+    const ro = new ResizeObserver(() => { if (el.offsetWidth !== w) { w = el.offsetWidth; fit(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <textarea ref={ref} rows={1} className={className} value={value} aria-label={label}
+      onChange={(e) => onChange(e.target.value.replace(/[\r\n]+/g, ' '))}
+      onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault(); }} />
+  );
+}
+
 function TableGrid({ data, change, del }) {
   const { cols = [], rows = [] } = data;
   const [menu, setMenu] = useState(null);
@@ -820,17 +844,24 @@ function TableGrid({ data, change, del }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const RN_W = 46, MIN_W = 60;
+  const RN_W = 46, MIN_W = 60, PHONE_COL = 120;
   const colPx = (() => {
     const avail = tw - RN_W;
-    if (!cols.length || avail < cols.length * MIN_W) return null;
+    if (!cols.length || avail < 100) return null;
     const known = cols.filter((c) => c.w > 0);
     const avg = known.length ? known.reduce((a, c) => a + c.w, 0) / known.length : 1;
     const ws = cols.map((c) => (c.w > 0 ? c.w : avg));
     const sum = ws.reduce((a, x) => a + x, 0);
-    return ws.map((x) => (x / sum) * avail);
+    let px = ws.map((x) => (x / sum) * avail);
+    if (tw < 640) {
+      const k = Math.min(4, Math.max(1, ...px.map((p) => PHONE_COL / p)));
+      px = px.map((p) => p * k);
+    }
+    return px;
   })();
   const shown = colPx && live && live.length === colPx.length ? live : colPx;
+  const total = shown ? shown.reduce((a, x) => a + x, 0) + RN_W : 0;
+  const scroll = !!shown && total > tw + 1;
 
   function startResize(e, i) {
     if (e.button > 0 || !colPx) return;
@@ -922,15 +953,24 @@ function TableGrid({ data, change, del }) {
 
   function onNav(e) {
     const k = e.key;
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
     const t = e.target;
-    if (!t.matches || !t.matches('input.cn, input.cell, select.cell, .chkc input') || t.closest('.tmenu')) return;
+    if (!t.matches || !t.matches('.cn, .cell, .chkc input') || t.closest('.tmenu')) return;
     const td = t.closest('td, th');
     if (!td) return;
     const horiz = k === 'ArrowLeft' || k === 'ArrowRight';
     if (t.type === 'date') return;
     if (t.type === 'number' && horiz) return;
-    if (t.type === 'text' && horiz) {
+    if (t.tagName === 'TEXTAREA' && !horiz) {
+      const cs = getComputedStyle(t);
+      const lh = parseFloat(cs.lineHeight) || 20;
+      const lines = Math.round((t.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / lh);
+      if (lines > 1) {
+        const a = t.selectionStart, b = t.selectionEnd;
+        if (k === 'ArrowUp' ? !(a === 0 && b === 0) : !(a === t.value.length && b === t.value.length)) return;
+      }
+    }
+    if ((t.type === 'text' || t.type === 'textarea') && horiz) {
       const a = t.selectionStart, b = t.selectionEnd, n = t.value.length;
       if (k === 'ArrowLeft' ? !(a === 0 && b === 0) : !(a === n && b === n)) return;
     }
@@ -940,11 +980,11 @@ function TableGrid({ data, change, del }) {
     const ci = cellsOf(trs[ri]).indexOf(td);
     const row = trs[ri + (k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0)];
     const cell = row && cellsOf(row)[ci + (k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0)];
-    const el = cell && cell.querySelector('input.cn, input.cell, select.cell, .chkc input');
+    const el = cell && cell.querySelector('.cn, .cell, .chkc input');
     if (!el) return;
     e.preventDefault();
     el.focus();
-    if (el.type === 'text') { const p = k === 'ArrowRight' ? 0 : el.value.length; try { el.setSelectionRange(p, p); } catch (x) { /* 무시 */ } }
+    if (el.type === 'text' || el.type === 'textarea') { const p = k === 'ArrowRight' ? 0 : el.value.length; try { el.setSelectionRange(p, p); } catch (x) { /* 무시 */ } }
   }
 
   const cc = (c) => (drag?.kind === 'col' && drag.id === c.id ? ' dim' : '') + (mark?.kind === 'col' && mark.id === c.id ? (mark.after ? ' mk-cr' : ' mk-cl') : '');
@@ -964,12 +1004,13 @@ function TableGrid({ data, change, del }) {
         </select>
       );
     }
+    if (c.type === 'text' || !c.type) return <AutoArea className="cell" value={v ?? ''} onChange={on} />;
     return <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
   };
 
   return (
-    <div ref={wrap} onKeyDown={onNav}>
-      <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: '100%' } : undefined}>
+    <div ref={wrap} className={'tg' + (scroll ? ' sx' : '')} onKeyDown={onNav}>
+      <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: scroll ? Math.round(total) : '100%' } : undefined}>
         {shown && (
           <colgroup>
             <col style={{ width: RN_W }} />
@@ -986,7 +1027,7 @@ function TableGrid({ data, change, del }) {
             {cols.map((c, i) => (
               <th key={c.id} data-col={c.id} className={cc(c)}>
                 <div className="th">
-                  <input className="cn" value={c.name} aria-label="열 이름" onChange={(e) => setCol(c.id, { name: e.target.value })} />
+                  <AutoArea className="cn" value={c.name} label="열 이름" onChange={(v) => setCol(c.id, { name: v })} />
                   <button className="mini" aria-label="열 메뉴" onClick={toggle('c' + c.id)}>⋯</button>
                 </div>
                 {menu === 'c' + c.id && (

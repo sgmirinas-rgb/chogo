@@ -297,3 +297,9 @@ tr:hover .open, .open:focus-visible { opacity: 1; }
 @media (hover: none) { .rsz { width: 22px; right: -11px; } .rsz::after { left: 10px; } }
 
 .th .cn { text-align: center; }
+
+/* 표: 폰에서 가로 스크롤 / 셀 안 자동 줄바꿈 */
+.tg.sx { overflow-x: auto; padding-bottom: 56px; -webkit-overflow-scrolling: touch; }
+textarea.cn, textarea.cell { display: block; resize: none; overflow: hidden; line-height: 1.4; }
+.tbl td { vertical-align: top; }
+.tbl td.rn { vertical-align: middle; }
