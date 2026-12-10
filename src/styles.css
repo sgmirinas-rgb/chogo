@@ -303,3 +303,9 @@ tr:hover .open, .open:focus-visible { opacity: 1; }
 textarea.cn, textarea.cell { display: block; resize: none; overflow: hidden; line-height: 1.4; }
 .tbl td { vertical-align: top; }
 .tbl td.rn { vertical-align: middle; }
+
+/* 표: 엑셀식 셀 선택 (셀 전체에 테두리) */
+.tbl td:focus-within, .tbl th:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; }
+.tbl td.ed:focus-within, .tbl th.ed:focus-within { outline-color: #2563eb; }
+.tbl .cell:focus, .tbl .cn:focus, .tbl .cell:focus-visible, .tbl .cn:focus-visible { outline: none; }
+.tbl [readonly] { caret-color: transparent; cursor: default; }

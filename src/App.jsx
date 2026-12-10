@@ -805,7 +805,9 @@ const tableText = (d) =>
   (d.cols || []).map((c) => c.name).join('\t') + '\n' +
   (d.rows || []).map((r) => d.cols.map((c) => (r.cells[c.id] === true ? '✓' : r.cells[c.id] ?? '')).join('\t')).join('\n');
 
-function AutoArea({ value, onChange, className, label }) {
+const IS_COARSE = typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+function AutoArea({ value, onChange, className, label, ro }) {
   const ref = useRef(null);
   const fit = () => {
     const el = ref.current;
@@ -823,9 +825,13 @@ function AutoArea({ value, onChange, className, label }) {
     return () => ro.disconnect();
   }, []);
   return (
-    <textarea ref={ref} rows={1} className={className} value={value} aria-label={label}
+    <textarea ref={ref} rows={1} className={className} value={value} aria-label={label} readOnly={!!ro}
       onChange={(e) => onChange(e.target.value.replace(/[\r\n]+/g, ' '))}
-      onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault(); }} />
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === 'Enter') e.preventDefault();
+        else if (ro && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); onChange(''); }
+      }} />
   );
 }
 
@@ -837,6 +843,8 @@ function TableGrid({ data, change, del }) {
   const wrap = useRef(null);
   const [tw, setTw] = useState(0);
   const [live, setLive] = useState(null);
+  const [edit, setEdit] = useState(null);
+  const coarse = IS_COARSE;
   useEffect(() => {
     const el = wrap.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -951,40 +959,87 @@ function TableGrid({ data, change, del }) {
     window.addEventListener('pointercancel', end);
   }
 
-  function onNav(e) {
-    const k = e.key;
-    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
-    const t = e.target;
-    if (!t.matches || !t.matches('.cn, .cell, .chkc input') || t.closest('.tmenu')) return;
-    const td = t.closest('td, th');
-    if (!td) return;
-    const horiz = k === 'ArrowLeft' || k === 'ArrowRight';
-    if (t.type === 'date') return;
-    if (t.type === 'number' && horiz) return;
-    if (t.tagName === 'TEXTAREA' && !horiz) {
-      const cs = getComputedStyle(t);
-      const lh = parseFloat(cs.lineHeight) || 20;
-      const lines = Math.round((t.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / lh);
-      if (lines > 1) {
-        const a = t.selectionStart, b = t.selectionEnd;
-        if (k === 'ArrowUp' ? !(a === 0 && b === 0) : !(a === t.value.length && b === t.value.length)) return;
-      }
-    }
-    if ((t.type === 'text' || t.type === 'textarea') && horiz) {
-      const a = t.selectionStart, b = t.selectionEnd, n = t.value.length;
-      if (k === 'ArrowLeft' ? !(a === 0 && b === 0) : !(a === n && b === n)) return;
-    }
+  function neighbor(td, dr, dc) {
     const trs = [...wrap.current.querySelectorAll('tr')];
     const cellsOf = (tr) => [...tr.children].filter((x) => !x.classList.contains('rn'));
     const ri = trs.indexOf(td.parentElement);
+    if (ri < 0) return null;
     const ci = cellsOf(trs[ri]).indexOf(td);
-    const row = trs[ri + (k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0)];
-    const cell = row && cellsOf(row)[ci + (k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0)];
-    const el = cell && cell.querySelector('.cn, .cell, .chkc input');
-    if (!el) return;
-    e.preventDefault();
+    const row = trs[ri + dr];
+    const cell = row && cellsOf(row)[ci + dc];
+    return (cell && cell.querySelector('.cn, .cell, .chkc input')) || null;
+  }
+  function focusEl(el) {
     el.focus();
-    if (el.type === 'text' || el.type === 'textarea') { const p = k === 'ArrowRight' ? 0 : el.value.length; try { el.setSelectionRange(p, p); } catch (x) { /* 무시 */ } }
+    try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) { /* 무시 */ }
+  }
+  function startEdit(td, el, all) {
+    setEdit(td.dataset.k);
+    el.readOnly = false;
+    try { if (all) el.select(); else { const n = el.value.length; el.setSelectionRange(n, n); } } catch (x) { /* 무시 */ }
+  }
+  function onNav(e) {
+    const t = e.target;
+    if (!t.matches || !t.matches('.cn, .cell, .chkc input') || t.closest('.tmenu')) return;
+    const td = t.closest('td, th');
+    if (!td || !td.dataset.k || e.nativeEvent.isComposing) return;
+    const k = e.key;
+    const isText = t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && t.type !== 'checkbox');
+    const editing = isText && !coarse && edit === td.dataset.k;
+    const mod = e.ctrlKey || e.metaKey || e.altKey;
+    if (isText && !coarse && !editing && !mod) {
+      if (k === 'Enter' || k === 'F2') { e.preventDefault(); startEdit(td, t, false); return; }
+      if (k.length === 1 || k === 'Process') { startEdit(td, t, true); return; }
+    }
+    if (editing) {
+      if (k === 'Enter') { e.preventDefault(); setEdit(null); const n = neighbor(td, e.shiftKey ? -1 : 1, 0); if (n) focusEl(n); return; }
+      if (k === 'Escape') { e.preventDefault(); setEdit(null); return; }
+    }
+    if (k === 'Tab' && !mod) {
+      const n = neighbor(td, 0, e.shiftKey ? -1 : 1);
+      if (n) { e.preventDefault(); setEdit(null); focusEl(n); }
+      return;
+    }
+    const dir = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[k];
+    if (!dir || e.shiftKey || mod || editing) return;
+    const horiz = dir[0] === 0;
+    if (isText && coarse) {
+      if (t.type === 'date' || (t.type === 'number' && horiz)) return;
+      if (t.tagName === 'TEXTAREA' && !horiz) {
+        const cs = getComputedStyle(t);
+        const lh = parseFloat(cs.lineHeight) || 20;
+        const lines = Math.round((t.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / lh);
+        if (lines > 1) {
+          const a = t.selectionStart, b = t.selectionEnd;
+          if (k === 'ArrowUp' ? !(a === 0 && b === 0) : !(a === t.value.length && b === t.value.length)) return;
+        }
+      }
+      if ((t.type === 'text' || t.type === 'textarea') && horiz) {
+        const a = t.selectionStart, b = t.selectionEnd, n = t.value.length;
+        if (k === 'ArrowLeft' ? !(a === 0 && b === 0) : !(a === n && b === n)) return;
+      }
+    }
+    e.preventDefault();
+    const n = neighbor(td, dir[0], dir[1]);
+    if (n) { setEdit(null); focusEl(n); }
+  }
+  function onDbl(e) {
+    if (coarse) return;
+    const td = e.target.closest && e.target.closest('td, th');
+    if (!td || !td.dataset.k || e.target.closest('.tmenu, button')) return;
+    const el = td.querySelector('textarea.cn, textarea.cell, input.cell');
+    if (el) { focusEl(el); startEdit(td, el, false); }
+  }
+  function onDown(e) {
+    const td = e.target.closest && e.target.closest('td, th');
+    if (!td || !td.dataset.k || e.target.closest('.tmenu, button, .rsz')) return;
+    if (e.target.matches('.cn, .cell, .chkc, .chkc input')) return;
+    const el = td.querySelector('.cn, .cell, .chkc input');
+    if (el) { e.preventDefault(); el.focus(); }
+  }
+  function onOut(e) {
+    const td = e.target.closest && e.target.closest('td, th');
+    if (edit && td && td.dataset.k === edit && !td.contains(e.relatedTarget)) setEdit(null);
   }
 
   const cc = (c) => (drag?.kind === 'col' && drag.id === c.id ? ' dim' : '') + (mark?.kind === 'col' && mark.id === c.id ? (mark.after ? ' mk-cr' : ' mk-cl') : '');
@@ -1004,12 +1059,17 @@ function TableGrid({ data, change, del }) {
         </select>
       );
     }
-    if (c.type === 'text' || !c.type) return <AutoArea className="cell" value={v ?? ''} onChange={on} />;
-    return <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} onChange={(e) => on(e.target.value)} />;
+    const ro = !coarse && edit !== r.id + ':' + c.id;
+    if (c.type === 'text' || !c.type) return <AutoArea className="cell" value={v ?? ''} ro={ro} onChange={on} />;
+    return (
+      <input className="cell" type={c.type} inputMode={c.type === 'number' ? 'decimal' : undefined} value={v ?? ''} readOnly={ro}
+        onChange={(e) => on(e.target.value)}
+        onKeyDown={(e) => { if (ro && !e.nativeEvent.isComposing && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); on(''); } }} />
+    );
   };
 
   return (
-    <div ref={wrap} className={'tg' + (scroll ? ' sx' : '')} onKeyDown={onNav}>
+    <div ref={wrap} className={'tg' + (scroll ? ' sx' : '')} onKeyDown={onNav} onDoubleClick={onDbl} onMouseDown={onDown} onBlur={onOut}>
       <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: scroll ? Math.round(total) : '100%' } : undefined}>
         {shown && (
           <colgroup>
@@ -1025,9 +1085,9 @@ function TableGrid({ data, change, del }) {
               <button className="ins ins-b" aria-label="맨 위에 줄 추가" onClick={() => insRow(null)}>＋</button>
             </th>
             {cols.map((c, i) => (
-              <th key={c.id} data-col={c.id} className={cc(c)}>
+              <th key={c.id} data-col={c.id} data-k={'h:' + c.id} className={cc(c) + (edit === 'h:' + c.id ? ' ed' : '')}>
                 <div className="th">
-                  <AutoArea className="cn" value={c.name} label="열 이름" onChange={(v) => setCol(c.id, { name: v })} />
+                  <AutoArea className="cn" value={c.name} label="열 이름" ro={!coarse && edit !== 'h:' + c.id} onChange={(v) => setCol(c.id, { name: v })} />
                   <button className="mini" aria-label="열 메뉴" onClick={toggle('c' + c.id)}>⋯</button>
                 </div>
                 {menu === 'c' + c.id && (
@@ -1067,7 +1127,7 @@ function TableGrid({ data, change, del }) {
                 <button className="ins ins-b" aria-label="아래에 줄 추가" onClick={() => insRow(r.id)}>＋</button>
               </td>
               {cols.map((c, i) => (
-                <td key={c.id} className={cc(c)}>
+                <td key={c.id} data-k={r.id + ':' + c.id} className={cc(c) + (edit === r.id + ':' + c.id ? ' ed' : '')}>
                   {cell(r, c)}
                   {colPx && i < cols.length - 1 && <span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
                 </td>
