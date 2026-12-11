@@ -852,44 +852,30 @@ function TableGrid({ data, change, del }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const RN_W = 46, MIN_W = 60, PHONE_COL = 120;
-  const colPx = (() => {
-    const avail = tw - RN_W;
-    if (!cols.length || avail < 100) return null;
-    const known = cols.filter((c) => c.w > 0);
-    const avg = known.length ? known.reduce((a, c) => a + c.w, 0) / known.length : 1;
-    const ws = cols.map((c) => (c.w > 0 ? c.w : avg));
-    const sum = ws.reduce((a, x) => a + x, 0);
-    let px = ws.map((x) => (x / sum) * avail);
-    if (tw < 640) {
-      const k = Math.min(4, Math.max(1, ...px.map((p) => PHONE_COL / p)));
-      px = px.map((p) => p * k);
-    }
-    return px;
-  })();
-  const shown = colPx && live && live.length === colPx.length ? live : colPx;
-  const total = shown ? shown.reduce((a, x) => a + x, 0) + RN_W : 0;
-  const scroll = !!shown && total > tw + 1;
+  const RN_W = 46, MIN_W = 60, MAX_W = 800;
+  const DEF_W = { text: 180, number: 110, date: 150, check: 80, select: 150 };
+  const widthOf = (c) => (c.w > 1 ? c.w : c.w > 0 ? Math.max(MIN_W, c.w * 800) : DEF_W[c.type || 'text'] || 160);
+  const colPx = cols.map(widthOf);
+  const shown = live && live.i < colPx.length ? colPx.map((p, k) => (k === live.i ? live.w : p)) : colPx;
+  const total = shown.reduce((a, x) => a + x, 0) + RN_W;
+  const scroll = tw > 0 && total > tw + 1;
 
   function startResize(e, i) {
-    if (e.button > 0 || !colPx) return;
+    if (e.button > 0) return;
     e.preventDefault(); e.stopPropagation();
     const sx = e.clientX, base = colPx.slice(), ids = cols.map((c) => c.id);
-    const total = base[i] + base[i + 1];
     let cur = null;
     const move = (ev) => {
-      const a = Math.min(Math.max(base[i] + ev.clientX - sx, MIN_W), total - MIN_W);
-      cur = base.slice(); cur[i] = a; cur[i + 1] = total - a;
-      setLive(cur);
+      cur = Math.round(Math.min(Math.max(base[i] + ev.clientX - sx, MIN_W), MAX_W));
+      setLive({ i, w: cur });
     };
     const end = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
       window.removeEventListener('pointercancel', end);
       setLive(null);
-      if (cur) {
-        const sum = cur.reduce((a, x) => a + x, 0);
-        change((d) => ({ ...d, cols: d.cols.map((c) => { const k = ids.indexOf(c.id); return k < 0 ? c : { ...c, w: cur[k] / sum }; }) }));
+      if (cur != null) {
+        change((d) => ({ ...d, cols: d.cols.map((c) => { const k = ids.indexOf(c.id); return k < 0 ? c : { ...c, w: Math.round(k === i ? cur : base[k]) }; }) }));
       }
     };
     window.addEventListener('pointermove', move);
@@ -1074,13 +1060,11 @@ function TableGrid({ data, change, del }) {
 
   return (
     <div ref={wrap} className={'tg' + (scroll ? ' sx' : '')} onKeyDown={onNav} onDoubleClick={onDbl} onMouseDown={onDown} onBlur={onOut}>
-      <table className={'tbl' + (shown ? ' fx' : '')} style={shown ? { tableLayout: 'fixed', width: scroll ? Math.round(total) : '100%' } : undefined}>
-        {shown && (
-          <colgroup>
-            <col style={{ width: RN_W }} />
-            {cols.map((c, i) => <col key={c.id} style={{ width: shown[i] }} />)}
-          </colgroup>
-        )}
+      <table className="tbl fx" style={{ tableLayout: 'fixed', width: Math.round(total) }}>
+        <colgroup>
+          <col style={{ width: RN_W }} />
+          {cols.map((c, i) => <col key={c.id} style={{ width: shown[i] }} />)}
+        </colgroup>
         <thead>
           <tr>
             <th className="rn">
@@ -1110,7 +1094,7 @@ function TableGrid({ data, change, del }) {
                   </div>
                 )}
                 <button className="ins ins-r" aria-label="오른쪽에 열 추가" onClick={() => insCol(c.id)}>＋</button>
-                {colPx && i < cols.length - 1 && <span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
+                {<span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
               </th>
             ))}
           </tr>
@@ -1133,7 +1117,7 @@ function TableGrid({ data, change, del }) {
               {cols.map((c, i) => (
                 <td key={c.id} data-k={r.id + ':' + c.id} className={cc(c) + (edit === r.id + ':' + c.id ? ' ed' : '')}>
                   {cell(r, c)}
-                  {colPx && i < cols.length - 1 && <span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
+                  {<span className="rsz" aria-label="열 너비 조절" onPointerDown={(e) => startResize(e, i)} />}
                 </td>
               ))}
             </tr>

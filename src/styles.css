@@ -313,3 +313,12 @@ textarea.cn, textarea.cell { display: block; resize: none; overflow: hidden; lin
   .tbl td:not(.ed) .cell, .tbl th:not(.ed) .cn { caret-color: transparent; cursor: default; }
   .tbl td:not(.ed) .cell::selection, .tbl th:not(.ed) .cn::selection { background: transparent; }
 }
+
+/* 표: 열 너비는 px 고정(노션 방식), 날짜·선택 칸이 칸 밖으로 나가지 않게 */
+.tbl-node .tbl { width: auto; }
+.tg.sx { padding-right: 14px; }
+input[type="date"].cell { -webkit-appearance: none; appearance: none; display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 2.4em; text-align: left; }
+input[type="date"].cell::-webkit-date-and-time-value { text-align: left; min-height: 1.4em; margin: 0; }
+input[type="date"].cell::-webkit-datetime-edit { padding: 0; }
+select.cell { max-width: 100%; text-overflow: ellipsis; }
+input[type="number"].cell { max-width: 100%; }
